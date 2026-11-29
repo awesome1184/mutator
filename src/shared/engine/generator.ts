@@ -166,16 +166,19 @@ export function buildBoard(
   const sealable = has('KEYS') || has('PAINT') || has('SHUTTLES');
   const canDivide = tether < 0 && hubs.length === 0;
   const phaseGateChoke = has('PHASE_GATES') && canDivide;
-  const style = phaseGateChoke ? 'divider' : wantsDivider && rng.next() < (sealable ? 0.92 : 0.7) ? 'divider' : rng.next() < 0.35 ? 'pillars' : 'scatter';
+  const shuttleDivider = has('SHUTTLES') && canDivide;
+  const style = phaseGateChoke || shuttleDivider ? 'divider' : wantsDivider && rng.next() < (sealable ? 0.92 : 0.7) ? 'divider' : rng.next() < 0.35 ? 'pillars' : 'scatter';
   if (style === 'divider' && tether < 0 && hubs.length === 0) {
     const axis = rng.next() < 0.5 ? 'row' : 'col';
     const line = rng.int(2, 5);
     // A shuttle usually is the only way across.
-    const gapCount = phaseGateChoke
-      ? 1
-      : (has('PHASE_SHIFT') && mutations.length === 1) || (has('SHUTTLES') && rng.next() < 0.6)
-        ? 0
-        : rng.int(1, 3);
+    const gapCount = has('SHUTTLES')
+      ? 0
+      : phaseGateChoke
+        ? 1
+        : has('PHASE_SHIFT') && mutations.length === 1
+          ? 0
+          : rng.int(1, 3);
     const along = rng.shuffle([0, 1, 2, 3, 4, 5, 6]);
     const gapSet = new Set(along.slice(0, gapCount));
     for (let k = 0; k < N; k++) {
@@ -790,8 +793,9 @@ export type MutationImpact = {
 };
 
 /**
- * Proves whether a mutation changes the optimal move count.
+ * Compares the optimal move count with and without one mutation.
  * A search that is cut short is inconclusive, not evidence of impact.
+ * Route-only control evidence is handled separately by evaluate().
  */
 export function checkMutationImpact(
   p: Puzzle,
