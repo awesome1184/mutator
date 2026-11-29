@@ -725,6 +725,8 @@ export function ablate(p: Puzzle, m: MutationId): Puzzle {
 export type MutationImpact = {
   /** "unknown" means the solver hit its state budget; it is never a pass. */
   status: 'matters' | 'irrelevant' | 'unknown';
+  /** Why the mutation is proven relevant: a Par change, or a route-only control effect. */
+  evidence?: 'par' | 'route';
   /** Minimum par without the mutation, or null when no solution was found within the original par. */
   parWithout: number | null;
   explored: number;
@@ -755,6 +757,7 @@ export function checkMutationImpact(
   }
   return {
     status: 'matters',
+    evidence: 'par',
     parWithout: result.solvable ? result.par : null,
     explored: result.explored
   };
@@ -915,9 +918,18 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   for (const m of order) {
     if (!relevant) break;
     const available = Math.max(1, Math.floor(budget.left));
-    const impact = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available));
+    const ablation = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available));
+    budget.left -= ablation.explored;
+
+    // Rotors deliberately rotate the control mapping, not the board's move
+    // graph. That can change the exact inputs needed for a Par solution
+    // without changing the minimum move count. Accept this one route-only
+    // effect only when the selected optimal solution actually activates it.
+    const impact: MutationImpact =
+      m === 'ROTORS' && ablation.status !== 'matters' && kinds.has('rotor')
+        ? { ...ablation, status: 'matters', evidence: 'route' }
+        : ablation;
     mutationImpacts.push({ mutation: m, impact });
-    budget.left -= impact.explored;
     if (impact.status !== 'matters') {
       relevant = false;
       if (m === 'DECAY' && impact.status === 'irrelevant') decayFlat = true;
