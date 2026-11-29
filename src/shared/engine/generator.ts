@@ -862,7 +862,7 @@ export function parRange(tier: Tier, mutations: readonly MutationId[]): [number,
  * is a relevant board to fall back on. While climbing (`climb`), every board
  * is solved, but relevance is only checked once a board is hard enough.
  */
-function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, climb = false): Scored | null {
+function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, climb = false, maxSolveStates = 45_000): Scored | null {
   const w = compileWorld(p);
   const [lo, hi] = parRange(tier, p.mutations);
   // The naive player first: it needs no par and costs little. A board is hard
@@ -875,13 +875,13 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   const greedyBest = naive.each.slice(0, 3).reduce<number>((m, n) => Math.min(m, n ?? Infinity), Infinity);
   const furthest = Math.max(greedyBest, naive.each[3] ?? Infinity, naive.each[4] ?? Infinity);
   const hardDepth = Math.min(hi, furthest - 1);
-  let res = hardDepth >= lo ? solve(w, { maxDepth: hardDepth, maxStates: Math.min(45000, budget.left) }) : null;
+  let res = hardDepth >= lo ? solve(w, { maxDepth: hardDepth, maxStates: Math.min(maxSolveStates, budget.left) }) : null;
   if (res) budget.left -= res.explored;
   if (!res || !res.solvable) {
     // Too easy, or too big to search. Only worth pinning down if we have
     // nothing relevant to fall back on.
     if (best?.relevant && !climb) return null;
-    res = solve(w, { maxDepth: hi + 2, maxStates: Math.min(45000, budget.left) });
+    res = solve(w, { maxDepth: hi + 2, maxStates: Math.min(maxSolveStates, budget.left) });
     budget.left -= res.explored;
   }
   if (!res.solvable) return null;
@@ -1195,6 +1195,13 @@ export type GenerateReport = {
     inRange: boolean;
     mutationImpacts: { mutation: MutationId; impact: MutationImpact }[];
     fallbackSolved: boolean;
+    bestCandidate: null | {
+      par: number;
+      inRange: boolean;
+      hard: boolean;
+      relevant: boolean;
+      mutationImpacts: { mutation: MutationId; impact: MutationImpact }[];
+    };
   };
 };
 
@@ -1300,7 +1307,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   // proof against it; production only accepts it when every mutation passes.
   const fb = fallbackPuzzle(dateKey, plan, mutations, communityPick, seed);
   const fallbackBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
-  const fallbackScored = evaluate(fb, plan.tier, fallbackBudget, null);
+  const fallbackScored = evaluate(fb, plan.tier, fallbackBudget, null, false, 300_000);
   const fallbackStatesUsed = FALLBACK_VERIFICATION_BUDGET - fallbackBudget.left;
   if (fallbackScored) {
     return {
@@ -1315,7 +1322,16 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
         fallbackPar: fallbackScored.puzzle.par,
         inRange: fallbackScored.inRange,
         mutationImpacts: fallbackScored.mutationImpacts,
-        fallbackSolved: true
+        fallbackSolved: true,
+        bestCandidate: best
+          ? {
+              par: best.puzzle.par,
+              inRange: best.inRange,
+              hard: best.hard,
+              relevant: best.relevant,
+              mutationImpacts: best.mutationImpacts
+            }
+          : null
       }
     };
   }
@@ -1337,7 +1353,16 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       fallbackPar: fb.par,
       inRange: false,
       mutationImpacts: [],
-      fallbackSolved: res.solvable && !res.truncated
+      fallbackSolved: res.solvable && !res.truncated,
+      bestCandidate: best
+        ? {
+            par: best.puzzle.par,
+            inRange: best.inRange,
+            hard: best.hard,
+            relevant: best.relevant,
+            mutationImpacts: best.mutationImpacts
+          }
+        : null
     }
   };
 }
