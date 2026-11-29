@@ -280,6 +280,7 @@ export const MUTATIONS: Record<MutationId, MutationMeta> = {
     rule: 'The echo repeats your previous move one move later (it holds when you held). It is solid, can press plates, and cannot collect cells.',
     tip: 'Your echo is a delayed key. Walk the route you want it to take.',
     pool: 'core',
+    hosts: ['KEYS', 'BLAST_DOORS'],
     timed: false
   },
   ONE_WAY_GATES: {
