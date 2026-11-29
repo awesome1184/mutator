@@ -968,6 +968,13 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   for (const evs of trace.events) {
     for (const e of evs) kinds.add(e.t === 'move' ? `move:${e.kind}` : e.t);
   }
+  const rotorTwistConsumed = trace.events.some((events, i) =>
+    events.some((event) => event.t === 'rotor') &&
+    res.path.slice(i + 1).some((action, offset) => {
+      const state = trace.states[i + 1 + offset];
+      return action !== 'W' && state !== undefined && state.pendingRot !== 0 && !state.stuck;
+    })
+  );
 
   let relevant = inRange && (hard || !climb);
   let decayFlat = false;
@@ -987,7 +994,7 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
     // without changing the minimum move count. Accept this one route-only
     // effect only when the selected optimal solution actually activates it.
     const impact: MutationImpact =
-      m === 'ROTORS' && ablation.status !== 'matters' && kinds.has('rotor')
+      m === 'ROTORS' && ablation.status !== 'matters' && rotorTwistConsumed
         ? { ...ablation, status: 'matters', evidence: 'route' }
         : ablation;
     mutationImpacts.push({ mutation: m, impact });
