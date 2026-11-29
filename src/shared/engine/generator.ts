@@ -1024,7 +1024,7 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
 
   const lists = MOVABLE.filter((k) => (p[k] ?? []).length > 0);
   const aimed = (['conveyors', 'oneWays', 'vents', 'reflectors', 'rotors'] as const).filter((k) => p[k].length > 0);
-  const op = rng.int(0, 5);
+  const op = rng.int(0, 6);
   if (op === 0) {
     setGrid(spot(), '#');
   } else if (op === 1) {
@@ -1049,6 +1049,14 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
     const c = toCoord(rng.pick(free));
     if (which === 2) p.exit = c;
     else p.cells[which] = c;
+  } else if (op === 5 && (p.echoStart || p.droneStart)) {
+    // The echo and drone are movable puzzle features too. Without this nudge,
+    // hill-climbing can reject them as irrelevant but cannot move them into a
+    // useful plate, key, beam or route interaction.
+    const moveEcho = !!p.echoStart && (!p.droneStart || rng.next() < 0.5);
+    if (moveEcho) p.echoStart = to();
+    else if (p.droneStart) p.droneStart = to();
+    else return null;
   } else {
     setGrid(spot(), '#');
   }
