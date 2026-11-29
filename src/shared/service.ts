@@ -15,7 +15,7 @@ import type {
   VoteInfo
 } from './api.ts';
 import { addDays, dateToMs, dayDiff, isDateKey, msUntilNextDay, todayKey } from './engine/date.ts';
-import { generatePuzzle, publicPuzzle } from './engine/generator.ts';
+import { GENERATOR_VERSION, generatePuzzle, publicPuzzle } from './engine/generator.ts';
 import { parseActions, RULES_VERSION } from './engine/grid.ts';
 import { ALL_MUTATIONS } from './engine/mutations.ts';
 import { dayPlan } from './engine/schedule.ts';
@@ -65,6 +65,17 @@ const K = {
   dayPost: 'day-post'
 };
 
+/** Only drafts created by the current, verified generator may be served. */
+function currentGeneratorDraft(raw: string | null | undefined): Puzzle | null {
+  if (!raw) return null;
+  try {
+    const puzzle = JSON.parse(raw) as Puzzle;
+    return puzzle.generatorVersion === GENERATOR_VERSION ? puzzle : null;
+  } catch {
+    return null;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Puzzles
 // ---------------------------------------------------------------------------
@@ -91,8 +102,8 @@ export async function loadPuzzle(env: Env, date: string): Promise<Puzzle> {
   if (cached) return JSON.parse(cached) as Puzzle;
   const pick = await communityPick(env.kv, date);
   // A draft is exactly what generatePuzzle would return, built earlier by prepareTomorrow.
-  const draft = await env.kv.hGet(K.drafts(date), pick ?? 'none');
-  const puzzle = draft ? (JSON.parse(draft) as Puzzle) : generatePuzzle(date, { pick });
+  const draft = currentGeneratorDraft(await env.kv.hGet(K.drafts(date), pick ?? 'none'));
+  const puzzle = draft ?? generatePuzzle(date, { pick });
   await env.kv.set(K.puzzle(date), JSON.stringify(puzzle), { nx: true });
   // Re-read so concurrent generators agree on the stored copy.
   const stored = await env.kv.get(K.puzzle(date));
@@ -111,7 +122,7 @@ export async function prepareTomorrow(env: Env): Promise<number> {
   const date = addDays(todayKey(env.now()), 1);
   const picks: (MutationId | null)[] = [null, ...dayPlan(date).candidates];
   const have = await env.kv.hGetAll(K.drafts(date));
-  const missing = picks.filter((m) => !have[m ?? 'none']);
+  const missing = picks.filter((m) => !currentGeneratorDraft(have[m ?? 'none']));
   const next = missing[0];
   if (next === undefined) return 0;
   await env.kv.hSet(K.drafts(date), { [next ?? 'none']: JSON.stringify(generatePuzzle(date, { pick: next })) });

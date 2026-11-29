@@ -62,6 +62,8 @@ export type Flood = { edge: Dir };
 export type Puzzle = {
   /** Engine rules version used to generate and verify this puzzle. */
   v: number;
+  /** Generator validation version; optional for puzzles frozen by older releases. */
+  generatorVersion?: number;
   dateKey: string;
   number: number;
   /** 0 = Sunday … 6 = Saturday (UTC). */

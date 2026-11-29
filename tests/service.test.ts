@@ -4,7 +4,7 @@ import { addDays, dateToMs } from '../src/shared/engine/date.ts';
 import { dayPlan } from '../src/shared/engine/schedule.ts';
 import { createMemoryKv } from '../src/shared/memoryKv.ts';
 import { castVote, getState, loadPuzzle, prepareTomorrow, submit, type Env } from '../src/shared/service.ts';
-import { generatePuzzle } from '../src/shared/engine/generator.ts';
+import { GENERATOR_VERSION, generatePuzzle } from '../src/shared/engine/generator.ts';
 
 function envFor(kv: ReturnType<typeof createMemoryKv>, name: string | null, date: string, hour = 12): Env {
   return { kv, now: () => dateToMs(date) + hour * 3_600_000, user: { name, avatar: null } };
@@ -22,6 +22,7 @@ test('submit replays the route and ranks only the first solve', async () => {
   const date = '2026-12-02';
   const env = envFor(kv, 'alice', date);
   const puzzle = await loadPuzzle(env, date);
+  assert.equal(puzzle.generatorVersion, GENERATOR_VERSION);
   const bad = await submit(env, { date, route: 'UUUU', rewinds: 0 });
   assert.equal(bad.accepted, false);
 
@@ -88,4 +89,16 @@ test('a puzzle built the day before is the one that gets served', async () => {
   assert.equal(JSON.stringify(served), draft);
   assert.equal(JSON.stringify(served), JSON.stringify(generatePuzzle(day)));
   assert.equal(kv.data.hash[`drafts:v8:${day}`], undefined);
+});
+
+test('a draft from an older generator is rebuilt before it is served', async () => {
+  const kv = createMemoryKv();
+  const day = '2026-12-07';
+  const oldDraft = { ...generatePuzzle(day) };
+  delete oldDraft.generatorVersion;
+  kv.data.hash[`drafts:v8:${day}`] = { none: JSON.stringify(oldDraft) };
+
+  await prepareTomorrow(envFor(kv, null, addDays(day, -1)));
+  const refreshed = JSON.parse(kv.data.hash[`drafts:v8:${day}`]!.none!) as { generatorVersion?: number };
+  assert.equal(refreshed.generatorVersion, GENERATOR_VERSION);
 });

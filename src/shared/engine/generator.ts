@@ -13,36 +13,12 @@ import { initialState, replay } from './sim.ts';
 import { difficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
-import type { Coord, Dir, MutationId, Puzzle, StepEvent } from './types.ts';
+import type { Coord, Dir, MutationId, Puzzle } from './types.ts';
 import { compileWorld } from './world.ts';
 
-const SIGNATURE: Partial<Record<MutationId, StepEvent['t'][]>> = {
-  GRAVITY: ['gravity'],
-  CONVEYOR: ['conveyor'],
-  PORTALS: ['portal'],
-  CRYO_SLICK: ['slide'],
-  OVERCLOCK: ['move'],
-  PHASE_SHIFT: ['move'],
-  MAGNETISM: ['magnet'],
-  MAGNETIC_CELLS: ['repel', 'attract'],
-  BLAST_DOORS: ['doors'],
-  REFLECTORS: ['reflect'],
-  VENTILATION: ['vent'],
-  ROTORS: ['rotor'],
-  TURNTABLES: ['spin'],
-  ORBITAL_CELLS: ['orbit'],
-  SKITTISH_CELLS: ['flee'],
-  CRATES: ['crate'],
-  WRAPAROUND: ['wrap'],
-  SPRINGS: ['spring'],
-  PAINT: ['paint'],
-  KEYS: ['unlock'],
-  MUD: ['mud'],
-  PUCKS: ['crate'],
-  SHUTTLES: ['ride'],
-  LOW_CHARGE: ['charge'],
-  TOW: ['tow']
-};
+export const GENERATOR_VERSION = 2;
+const ABLATION_MAX_STATES = 160_000;
+const FALLBACK_VERIFICATION_BUDGET = 500_000;
 
 type Builder = {
   rng: SeededRng;
@@ -71,6 +47,7 @@ const DIR_LIST: readonly Dir[] = DIRS;
 function blankPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[], pick: MutationId | null, seed: string): Puzzle {
   return {
     v: RULES_VERSION,
+    generatorVersion: GENERATOR_VERSION,
     dateKey,
     number: plan.number,
     weekday: plan.weekday,
@@ -738,6 +715,45 @@ export function ablate(p: Puzzle, m: MutationId): Puzzle {
   return q;
 }
 
+
+export type MutationImpact = {
+  /** "unknown" means the solver hit its state budget; it is never a pass. */
+  status: 'matters' | 'irrelevant' | 'unknown';
+  /** Minimum par without the mutation, or null when no solution was found within the original par. */
+  parWithout: number | null;
+  explored: number;
+};
+
+/**
+ * Proves whether a mutation changes the optimal move count.
+ * A search that is cut short is inconclusive, not evidence of impact.
+ */
+export function checkMutationImpact(
+  p: Puzzle,
+  mutation: MutationId,
+  par: number,
+  maxStates = ABLATION_MAX_STATES
+): MutationImpact {
+  if (!p.mutations.includes(mutation)) {
+    return { status: 'irrelevant', parWithout: par, explored: 0 };
+  }
+  const result = solve(compileWorld(ablate(p, mutation)), {
+    maxDepth: par,
+    maxStates: Math.max(1, Math.floor(maxStates))
+  });
+  if (result.truncated) {
+    return { status: 'unknown', parWithout: null, explored: result.explored };
+  }
+  if (result.solvable && result.par === par) {
+    return { status: 'irrelevant', parWithout: result.par, explored: result.explored };
+  }
+  return {
+    status: 'matters',
+    parWithout: result.solvable ? result.par : null,
+    explored: result.explored
+  };
+}
+
 type Scored = {
   puzzle: Puzzle;
   score: number;
@@ -877,38 +893,25 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   const slack = naive.each.reduce<number>((sum, n) => sum + (n === null ? 15 : Math.min(15, n - par)), 0);
 
   const trace = replay(w, res.path);
-  const seen = new Set<StepEvent['t']>();
   const kinds = new Set<string>();
   for (const evs of trace.events) {
-    for (const e of evs) {
-      seen.add(e.t);
-      kinds.add(e.t === 'move' ? `move:${e.kind}` : e.t);
-    }
+    for (const e of evs) kinds.add(e.t === 'move' ? `move:${e.kind}` : e.t);
   }
 
   let relevant = inRange && (hard || !climb);
   let decayFlat = false;
-  // Cheap checks first: removing history-heavy mutations shrinks the search.
+  // Check every active mutation independently. Only a completed ablation is
+  // evidence: an exhausted state budget leaves relevance unproven and rejects
+  // this candidate.
   const order = [...p.mutations].sort((a, b) => Number(b === 'DECAY' || b === 'INFECTION') - Number(a === 'DECAY' || a === 'INFECTION'));
   for (const m of order) {
     if (!relevant) break;
-    const sig = SIGNATURE[m];
-    if (sig) {
-      const hit =
-        m === 'OVERCLOCK'
-          ? kinds.has('move:overclock')
-          : m === 'PHASE_SHIFT'
-            ? kinds.has('move:phase')
-            : sig.some((t) => seen.has(t));
-      if (!hit) relevant = false;
-    }
-    if (!relevant) break;
-    // Only "same par without it" disqualifies; an inconclusive search counts as a pass.
-    const abRes = solve(compileWorld(ablate(p, m)), { maxDepth: res.par, maxStates: Math.min(30000, Math.max(1000, budget.left)) });
-    budget.left -= abRes.explored;
-    if (abRes.solvable && abRes.par === res.par) {
+    const available = Math.max(1, Math.floor(budget.left));
+    const impact = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available));
+    budget.left -= impact.explored;
+    if (impact.status !== 'matters') {
       relevant = false;
-      if (m === 'DECAY') decayFlat = true;
+      if (m === 'DECAY' && impact.status === 'irrelevant') decayFlat = true;
     }
   }
 
@@ -1179,7 +1182,13 @@ export type GenerateOptions = {
 export type GenerateReport = { puzzle: Puzzle; relevant: boolean; hard: boolean; difficulty: number; fallback: boolean; attempts: number; statesUsed: number };
 
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
-  return generateWithReport(dateKey, opts).puzzle;
+  const report = generateWithReport(dateKey, opts);
+  if (!report.relevant || report.puzzle.par < 4) {
+    throw new Error(
+      `No mutation-relevant puzzle could be generated for ${dateKey}; refusing to publish an unverified ${report.fallback ? 'fallback' : 'candidate'}.`
+    );
+  }
+  return report.puzzle;
 }
 
 export function generateWithReport(dateKey: string, opts: GenerateOptions = {}): GenerateReport {
@@ -1212,6 +1221,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   const budget: Budget = { left: opts.stateBudget ?? 2_000_000 };
   const startBudget = budget.left;
   let best: Scored | null = null;
+  let bestVerified: Scored | null = null;
   const found: Scored[] = [];
   let acceptedCount = 0;
   let attempt = 0;
@@ -1227,6 +1237,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     }
     if (!scored) continue;
     if (!best || scored.score > best.score) best = scored;
+    if (scored.relevant && scored.puzzle.par >= 4 && (!bestVerified || scored.score > bestVerified.score)) bestVerified = scored;
     if (scored.inRange) found.push(scored);
     if (scored.relevant && scored.hard && scored.inRange) {
       acceptedCount++;
@@ -1251,19 +1262,55 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, 60);
       budget.left -= before - share.left;
       if (top.score > best.score) best = top;
+      if (top.relevant && top.puzzle.par >= 4 && (!bestVerified || top.score > bestVerified.score)) bestVerified = top;
       if (best.relevant && best.hard && best.inRange) break;
     }
   }
   const used = startBudget - budget.left;
-  if (best && best.puzzle.par >= 4) {
-    return { puzzle: best.puzzle, relevant: best.relevant, hard: best.hard, difficulty: best.difficulty, fallback: false, attempts: attempt, statesUsed: used };
+  if (bestVerified) {
+    return {
+      puzzle: bestVerified.puzzle,
+      relevant: true,
+      hard: bestVerified.hard,
+      difficulty: bestVerified.difficulty,
+      fallback: false,
+      attempts: attempt,
+      statesUsed: used
+    };
   }
 
+  // The emergency layout is not trusted by default. Run the same relevance
+  // proof against it; production only accepts it when every mutation passes.
   const fb = fallbackPuzzle(dateKey, plan, mutations, communityPick, seed);
-  const res = solve(compileWorld(fb), { maxDepth: 40, maxStates: 120000 });
-  fb.par = res.solvable ? res.par : 0;
-  fb.solution = res.path.join('');
-  return { puzzle: fb, relevant: false, hard: false, difficulty: 0, fallback: true, attempts: attempt, statesUsed: used };
+  const fallbackBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
+  const fallbackScored = evaluate(fb, plan.tier, fallbackBudget, null);
+  const fallbackStatesUsed = FALLBACK_VERIFICATION_BUDGET - fallbackBudget.left;
+  if (fallbackScored) {
+    return {
+      puzzle: fb,
+      relevant: fallbackScored.relevant,
+      hard: fallbackScored.hard,
+      difficulty: fallbackScored.difficulty,
+      fallback: true,
+      attempts: attempt,
+      statesUsed: used + fallbackStatesUsed
+    };
+  }
+
+  // Keep diagnostics useful even when the emergency board could not be
+  // verified. This report is never returned by generatePuzzle().
+  const res = solve(compileWorld(fb), { maxDepth: 40, maxStates: 300_000 });
+  fb.par = res.solvable && !res.truncated ? res.par : 0;
+  fb.solution = res.solvable && !res.truncated ? res.path.join('') : '';
+  return {
+    puzzle: fb,
+    relevant: false,
+    hard: false,
+    difficulty: 0,
+    fallback: true,
+    attempts: attempt,
+    statesUsed: used + fallbackStatesUsed + res.explored
+  };
 }
 
 /** Strip the answer before sending a puzzle to someone who has not solved it. */

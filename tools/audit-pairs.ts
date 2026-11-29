@@ -20,11 +20,10 @@ for (const combo of combos) {
   worst = Math.max(worst, ms);
   n++;
   if (!rep.relevant) irrelevant++;
-  if (rep.fallback || rep.puzzle.par < 4) {
+  if (rep.fallback || !rep.relevant || rep.puzzle.par < 4) {
     bad++;
-    console.log('BAD', combo.join('+'), rep.puzzle.mutations.join('+'), 'par', rep.puzzle.par, rep.fallback ? 'fallback' : '');
-  } else if (!rep.relevant) {
-    console.log('meh', combo.join('+'), 'par', rep.puzzle.par);
+    console.log('BAD', combo.join('+'), rep.puzzle.mutations.join('+'), 'par', rep.puzzle.par, rep.fallback ? 'fallback' : '', rep.relevant ? '' : 'not mutation-relevant');
   }
 }
 console.log(`${n} combos, bad ${bad}, not-all-relevant ${irrelevant}, worst ${worst.toFixed(0)}ms`);
+if (bad > 0) throw new Error(`${bad} mutation sets failed verified generation`);

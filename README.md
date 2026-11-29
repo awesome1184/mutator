@@ -98,9 +98,10 @@ secret, and the UI didn't fit on a phone. This rebuild:
 - adds thirteen new mutations: Wraparound, Skittish Cells, Crates, Springs,
   Paint, Keys & Locks, Mud, Pucks, Shuttles, Hatches, Low Charge, Lasers and
   Tow;
-- adds a generator that targets a par range per weekday and rejects boards
-  where any active mutation doesn't change the best route (checked by removing
-  each mutation and re-solving);
+- adds a generator that targets a par range per weekday and independently
+  removes every active mutation, then exhaustively re-solves to prove that the
+  minimum move count changes; a state-budget cutoff is inconclusive and rejects
+  the candidate rather than being treated as proof;
 - reworks Decay (now cracked tiles that hold for one crossing) so it reliably
   matters and stays solvable;
 - adds Devvit integration: daily posts, Redis-backed results, leaderboards,
@@ -152,7 +153,8 @@ change the best route. The players live in `src/shared/engine/difficulty.ts`.
 - A puzzle is a pure function of its date and the voted mutation, and it is
   stored the first time it is generated, so later code changes can't alter a
   past day. Bump `RULES_VERSION` in `src/shared/engine/grid.ts` whenever
-  movement rules change.
+  movement rules change. The separate generator version invalidates stale
+  unserved drafts without changing puzzles already frozen for a past day.
 - The generator's effort is capped by a fixed state budget, not by time, so it
   produces the same board on every machine.
 - Ties in the vote go to the first candidate in a fixed order.

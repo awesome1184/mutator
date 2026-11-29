@@ -24,6 +24,7 @@ for (let i = 0; i < days; i++) {
   total += ms;
   worst = Math.max(worst, ms);
   const p = rep.puzzle;
+  if (!rep.relevant) throw new Error(`${d}: refused an unverified or mutation-irrelevant puzzle (fallback=${rep.fallback})`);
   const w = compileWorld(p);
   const r = replay(w, parseActions(p.solution ?? '') ?? []);
   if (!r.solved || r.solvedAt !== p.par) throw new Error(`${d}: stored solution does not replay to par`);

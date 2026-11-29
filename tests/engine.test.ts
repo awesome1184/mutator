@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { addDays } from '../src/shared/engine/date.ts';
-import { generatePuzzle } from '../src/shared/engine/generator.ts';
+import { checkMutationImpact, generatePuzzle } from '../src/shared/engine/generator.ts';
 import { parseActions } from '../src/shared/engine/grid.ts';
 import { initialState, replay, stateKey, step } from '../src/shared/engine/sim.ts';
 import { solve } from '../src/shared/engine/solver.ts';
@@ -91,6 +91,44 @@ test('plain board: par is the walking distance', () => {
   const p = makePuzzle({ mutations: [] });
   const r = solve(compileWorld(p));
   assert.equal(r.par, 6);
+});
+
+test('mutation relevance uses the change in optimal par, not a route signature', () => {
+  const p = makePuzzle({
+    mutations: ['WRAPAROUND'],
+    grid: ['#######', '#######', '#######', '.......', '#######', '#######', '#######'],
+    start: co(3, 0),
+    cells: [co(3, 1), co(3, 2)],
+    exit: co(3, 6)
+  });
+  const full = solve(compileWorld(p));
+  assert.equal(full.par, 5);
+  const impact = checkMutationImpact(p, 'WRAPAROUND', full.par, 10_000);
+  assert.equal(impact.status, 'matters');
+});
+
+test('mutation relevance detects a mutation that leaves par unchanged', () => {
+  const p = makePuzzle({ mutations: ['CONVEYOR'], conveyors: [] });
+  const full = solve(compileWorld(p));
+  const impact = checkMutationImpact(p, 'CONVEYOR', full.par, 10_000);
+  assert.equal(impact.status, 'irrelevant');
+  assert.equal(impact.parWithout, full.par);
+});
+
+test('truncated mutation ablations are inconclusive and never pass', () => {
+  const p = makePuzzle({
+    mutations: ['CONVEYOR'],
+    grid: ['#######', '#######', '#######', '.......', '#######', '#######', '#######']
+  });
+  const impact = checkMutationImpact(p, 'CONVEYOR', 6, 1);
+  assert.equal(impact.status, 'unknown');
+});
+
+test('production refuses an irrelevant emergency fallback', () => {
+  assert.throws(
+    () => generatePuzzle('2026-12-02', { mutations: ['PORTALS'], maxAttempts: 0, stateBudget: 0 }),
+    /No mutation-relevant puzzle could be generated/
+  );
 });
 
 test('gravity pulls after every move and rotates every 3 moves', () => {
