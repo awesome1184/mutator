@@ -102,6 +102,7 @@ export const MUTATIONS: Record<MutationId, MutationMeta> = {
     rule: 'After every 2nd move, blight spreads onto one neighbouring plain floor tile. The blight tile nearest the top-left spreads first, trying directions in the day’s spread order. It cannot grow onto you, drones, echoes, hard-light, or closed gates and doors. The next target is outlined on the board.',
     tip: 'Stand on the marked tile to stall it, or race through before the corridor seals.',
     pool: 'mild',
+    hosts: ['FLOOD', 'CRATES', 'AFTERIMAGE'],
     timed: true
   },
   CONVEYOR: {
