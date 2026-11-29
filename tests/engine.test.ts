@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { addDays } from '../src/shared/engine/date.ts';
-import { checkMutationImpact, generatePuzzle } from '../src/shared/engine/generator.ts';
+import { checkMutationImpact, generatePuzzle, generateWithReport } from '../src/shared/engine/generator.ts';
 import { parseActions } from '../src/shared/engine/grid.ts';
 import { initialState, replay, stateKey, step } from '../src/shared/engine/sim.ts';
 import { solve } from '../src/shared/engine/solver.ts';
@@ -27,9 +27,23 @@ test('engine source never touches randomness or the clock', () => {
   }
 });
 
-test('the same date always produces the same puzzle', () => {
+test('the same date always produces the same puzzle and reports every Par ablation', () => {
   for (const d of ['2026-11-30', '2026-12-02', '2026-12-06']) {
-    assert.equal(JSON.stringify(generatePuzzle(d)), JSON.stringify(generatePuzzle(d)));
+    const report = generateWithReport(d);
+    assert.equal(report.relevant, true, `${d}: generator did not prove mutation relevance`);
+    assert.deepEqual(
+      report.mutationImpacts.map(({ mutation }) => mutation).sort(),
+      [...report.puzzle.mutations].sort(),
+      `${d}: accepted puzzle is missing a mutation ablation`
+    );
+    for (const { mutation, impact } of report.mutationImpacts) {
+      assert.equal(impact.status, 'matters', `${d}: ${mutation} did not pass its ablation`);
+      assert.ok(
+        impact.parWithout === null || impact.parWithout < report.puzzle.par,
+        `${d}: ${mutation} did not change minimum Par`
+      );
+    }
+    assert.equal(JSON.stringify(report.puzzle), JSON.stringify(generatePuzzle(d)));
   }
 });
 
