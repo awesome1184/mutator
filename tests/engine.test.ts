@@ -38,10 +38,20 @@ test('the same date always produces the same puzzle and reports every Par ablati
     );
     for (const { mutation, impact } of report.mutationImpacts) {
       assert.equal(impact.status, 'matters', `${d}: ${mutation} did not pass its ablation`);
-      assert.ok(
-        impact.parWithout === null || impact.parWithout < report.puzzle.par,
-        `${d}: ${mutation} did not change minimum Par`
-      );
+      if (impact.evidence === 'par') {
+        assert.ok(
+          impact.parWithout === null || impact.parWithout < report.puzzle.par,
+          `${d}: ${mutation} did not change minimum Par`
+        );
+      } else {
+        assert.equal(mutation, 'ROTORS', `${d}: only Rotors may use route-only relevance evidence`);
+        const trace = replay(compileWorld(report.puzzle), parseActions(report.puzzle.solution ?? '') ?? []);
+        assert.ok(
+          trace.events.flat().some((event) => event.t === 'rotor'),
+          `${d}: Rotors was accepted without activating on the Par route`
+        );
+        assert.equal(impact.parWithout, report.puzzle.par, `${d}: route-only proof should disclose unchanged Par`);
+      }
     }
     assert.equal(JSON.stringify(report.puzzle), JSON.stringify(generatePuzzle(d)));
   }
