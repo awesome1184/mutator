@@ -1193,6 +1193,8 @@ export type GenerateReport = {
   relevant: boolean;
   hard: boolean;
   difficulty: number;
+  /** Completed Par ablations for every mutation in an accepted puzzle. */
+  mutationImpacts: { mutation: MutationId; impact: MutationImpact }[];
   fallback: boolean;
   attempts: number;
   statesUsed: number;
@@ -1306,6 +1308,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       relevant: true,
       hard: bestVerified.hard,
       difficulty: bestVerified.difficulty,
+      mutationImpacts: bestVerified.mutationImpacts,
       fallback: false,
       attempts: attempt,
       statesUsed: used
@@ -1324,6 +1327,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       relevant: fallbackScored.relevant,
       hard: fallbackScored.hard,
       difficulty: fallbackScored.difficulty,
+      mutationImpacts: fallbackScored.mutationImpacts,
       fallback: true,
       attempts: attempt,
       statesUsed: used + fallbackStatesUsed,
@@ -1356,6 +1360,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     relevant: false,
     hard: false,
     difficulty: 0,
+    mutationImpacts: [],
     fallback: true,
     attempts: attempt,
     statesUsed: used + fallbackStatesUsed + res.explored,
