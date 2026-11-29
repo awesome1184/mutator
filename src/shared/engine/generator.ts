@@ -164,12 +164,18 @@ export function buildBoard(
   const wantsDivider = mutations.some((m) => gatewayMuts.includes(m));
   // Keys and paint only matter if every way across is guarded, so they nearly always get a divider.
   const sealable = has('KEYS') || has('PAINT') || has('SHUTTLES');
-  const style = wantsDivider && rng.next() < (sealable ? 0.92 : 0.7) ? 'divider' : rng.next() < 0.35 ? 'pillars' : 'scatter';
+  const canDivide = tether < 0 && hubs.length === 0;
+  const phaseGateChoke = has('PHASE_GATES') && canDivide;
+  const style = phaseGateChoke ? 'divider' : wantsDivider && rng.next() < (sealable ? 0.92 : 0.7) ? 'divider' : rng.next() < 0.35 ? 'pillars' : 'scatter';
   if (style === 'divider' && tether < 0 && hubs.length === 0) {
     const axis = rng.next() < 0.5 ? 'row' : 'col';
     const line = rng.int(2, 5);
     // A shuttle usually is the only way across.
-    const gapCount = (has('PHASE_SHIFT') && mutations.length === 1) || (has('SHUTTLES') && rng.next() < 0.6) ? 0 : rng.int(1, 3);
+    const gapCount = phaseGateChoke
+      ? 1
+      : (has('PHASE_SHIFT') && mutations.length === 1) || (has('SHUTTLES') && rng.next() < 0.6)
+        ? 0
+        : rng.int(1, 3);
     const along = rng.shuffle([0, 1, 2, 3, 4, 5, 6]);
     const gapSet = new Set(along.slice(0, gapCount));
     for (let k = 0; k < N; k++) {
@@ -1195,6 +1201,7 @@ export type GenerateReport = {
     inRange: boolean;
     mutationImpacts: { mutation: MutationId; impact: MutationImpact }[];
     fallbackSolved: boolean;
+    mutations: MutationId[];
     bestCandidate: null | {
       par: number;
       inRange: boolean;
@@ -1245,6 +1252,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   const budget: Budget = { left: opts.stateBudget ?? 2_000_000 };
   const startBudget = budget.left;
   let best: Scored | null = null;
+  let bestChecked: Scored | null = null;
   let bestVerified: Scored | null = null;
   const found: Scored[] = [];
   let acceptedCount = 0;
@@ -1261,6 +1269,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     }
     if (!scored) continue;
     if (!best || scored.score > best.score) best = scored;
+    if (scored.mutationImpacts.length && (!bestChecked || scored.score > bestChecked.score)) bestChecked = scored;
     if (scored.relevant && scored.puzzle.par >= 4 && (!bestVerified || scored.score > bestVerified.score)) bestVerified = scored;
     if (scored.inRange) found.push(scored);
     if (scored.relevant && scored.hard && scored.inRange) {
@@ -1321,15 +1330,16 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       diagnostics: {
         fallbackPar: fallbackScored.puzzle.par,
         inRange: fallbackScored.inRange,
+        mutations: [...mutations],
         mutationImpacts: fallbackScored.mutationImpacts,
         fallbackSolved: true,
-        bestCandidate: best
+        bestCandidate: bestChecked
           ? {
-              par: best.puzzle.par,
-              inRange: best.inRange,
-              hard: best.hard,
-              relevant: best.relevant,
-              mutationImpacts: best.mutationImpacts
+              par: bestChecked.puzzle.par,
+              inRange: bestChecked.inRange,
+              hard: bestChecked.hard,
+              relevant: bestChecked.relevant,
+              mutationImpacts: bestChecked.mutationImpacts
             }
           : null
       }
@@ -1352,15 +1362,16 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     diagnostics: {
       fallbackPar: fb.par,
       inRange: false,
+      mutations: [...mutations],
       mutationImpacts: [],
       fallbackSolved: res.solvable && !res.truncated,
-      bestCandidate: best
+      bestCandidate: bestChecked
         ? {
-            par: best.puzzle.par,
-            inRange: best.inRange,
-            hard: best.hard,
-            relevant: best.relevant,
-            mutationImpacts: best.mutationImpacts
+            par: bestChecked.puzzle.par,
+            inRange: bestChecked.inRange,
+            hard: bestChecked.hard,
+            relevant: bestChecked.relevant,
+            mutationImpacts: bestChecked.mutationImpacts
           }
         : null
     }
