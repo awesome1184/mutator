@@ -760,6 +760,7 @@ type Scored = {
   inRange: boolean;
   relevant: boolean;
   hard: boolean;
+  mutationImpacts: { mutation: MutationId; impact: MutationImpact }[];
   /** Difficulty score against the reference players (difficulty.ts). */
   difficulty: number;
   /** How far over par every reference player ends up, added up: a finer signal for climbing. */
@@ -900,6 +901,7 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
 
   let relevant = inRange && (hard || !climb);
   let decayFlat = false;
+  const mutationImpacts: { mutation: MutationId; impact: MutationImpact }[] = [];
   // Check every active mutation independently. Only a completed ablation is
   // evidence: an exhausted state budget leaves relevance unproven and rejects
   // this candidate.
@@ -908,6 +910,7 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
     if (!relevant) break;
     const available = Math.max(1, Math.floor(budget.left));
     const impact = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available));
+    mutationImpacts.push({ mutation: m, impact });
     budget.left -= impact.explored;
     if (impact.status !== 'matters') {
       relevant = false;
@@ -927,7 +930,7 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
     Math.min(difficulty, tier.difficulty + 3) * 8 -
     Math.abs(res.par - target) * 2 +
     kinds.size;
-  return { puzzle: p, score, inRange, relevant, hard, difficulty, slack, decayFlat };
+  return { puzzle: p, score, inRange, relevant, hard, mutationImpacts, difficulty, slack, decayFlat };
 }
 
 // ------------------------------------------------------------------ climbing
@@ -1179,13 +1182,27 @@ export type GenerateOptions = {
   stateBudget?: number;
 };
 
-export type GenerateReport = { puzzle: Puzzle; relevant: boolean; hard: boolean; difficulty: number; fallback: boolean; attempts: number; statesUsed: number };
+export type GenerateReport = {
+  puzzle: Puzzle;
+  relevant: boolean;
+  hard: boolean;
+  difficulty: number;
+  fallback: boolean;
+  attempts: number;
+  statesUsed: number;
+  diagnostics?: {
+    fallbackPar: number;
+    inRange: boolean;
+    mutationImpacts: { mutation: MutationId; impact: MutationImpact }[];
+    fallbackSolved: boolean;
+  };
+};
 
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
   if (!report.relevant || report.puzzle.par < 4) {
     throw new Error(
-      `No mutation-relevant puzzle could be generated for ${dateKey}; refusing to publish an unverified ${report.fallback ? 'fallback' : 'candidate'}.`
+      `No mutation-relevant puzzle could be generated for ${dateKey}; refusing to publish an unverified ${report.fallback ? 'fallback' : 'candidate'}. Diagnostics: ${JSON.stringify(report.diagnostics ?? null)}`
     );
   }
   return report.puzzle;
@@ -1293,7 +1310,13 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       difficulty: fallbackScored.difficulty,
       fallback: true,
       attempts: attempt,
-      statesUsed: used + fallbackStatesUsed
+      statesUsed: used + fallbackStatesUsed,
+      diagnostics: {
+        fallbackPar: fallbackScored.puzzle.par,
+        inRange: fallbackScored.inRange,
+        mutationImpacts: fallbackScored.mutationImpacts,
+        fallbackSolved: true
+      }
     };
   }
 
@@ -1309,7 +1332,13 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     difficulty: 0,
     fallback: true,
     attempts: attempt,
-    statesUsed: used + fallbackStatesUsed + res.explored
+    statesUsed: used + fallbackStatesUsed + res.explored,
+    diagnostics: {
+      fallbackPar: fb.par,
+      inRange: false,
+      mutationImpacts: [],
+      fallbackSolved: res.solvable && !res.truncated
+    }
   };
 }
 
