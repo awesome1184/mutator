@@ -49,10 +49,18 @@ test('the same date always produces the same puzzle and reports every Par ablati
         );
       } else {
         assert.equal(mutation, 'ROTORS', `${d}: only Rotors may use route-only relevance evidence`);
-        const trace = replay(compileWorld(report.puzzle), parseActions(report.puzzle.solution ?? '') ?? []);
+        const actions = parseActions(report.puzzle.solution ?? '') ?? [];
+        const trace = replay(compileWorld(report.puzzle), actions);
+        const rotorTwistConsumed = trace.events.some((events, i) =>
+          events.some((event) => event.t === 'rotor') &&
+          actions.slice(i + 1).some((action, offset) => {
+            const state = trace.states[i + 1 + offset];
+            return action !== 'W' && state !== undefined && state.pendingRot !== 0 && !state.stuck;
+          })
+        );
         assert.ok(
-          trace.events.flat().some((event) => event.t === 'rotor'),
-          `${d}: Rotors was accepted without activating on the Par route`
+          rotorTwistConsumed,
+          `${d}: Rotors was accepted without a queued twist changing a later directional input`
         );
         assert.equal(impact.parWithout, report.puzzle.par, `${d}: route-only proof should disclose unchanged Par`);
       }
