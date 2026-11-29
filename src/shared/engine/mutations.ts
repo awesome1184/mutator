@@ -102,6 +102,7 @@ export const MUTATIONS: Record<MutationId, MutationMeta> = {
     rule: 'After every 2nd move, blight spreads onto one neighbouring plain floor tile. The blight tile nearest the top-left spreads first, trying directions in the day’s spread order. It cannot grow onto you, drones, echoes, hard-light, or closed gates and doors. The next target is outlined on the board.',
     tip: 'Stand on the marked tile to stall it, or race through before the corridor seals.',
     pool: 'mild',
+    hosts: ['FLOOD', 'CRATES', 'AFTERIMAGE'],
     timed: true
   },
   CONVEYOR: {
@@ -280,6 +281,7 @@ export const MUTATIONS: Record<MutationId, MutationMeta> = {
     rule: 'The echo repeats your previous move one move later (it holds when you held). It is solid, can press plates, and cannot collect cells.',
     tip: 'Your echo is a delayed key. Walk the route you want it to take.',
     pool: 'core',
+    hosts: ['KEYS', 'BLAST_DOORS'],
     timed: false
   },
   ONE_WAY_GATES: {

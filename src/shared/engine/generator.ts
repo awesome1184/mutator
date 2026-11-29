@@ -16,7 +16,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Coord, Dir, MutationId, Puzzle } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 2;
+export const GENERATOR_VERSION = 3;
 const ABLATION_MAX_STATES = 160_000;
 const FALLBACK_VERIFICATION_BUDGET = 500_000;
 
@@ -166,16 +166,19 @@ export function buildBoard(
   const sealable = has('KEYS') || has('PAINT') || has('SHUTTLES');
   const canDivide = tether < 0 && hubs.length === 0;
   const phaseGateChoke = has('PHASE_GATES') && canDivide;
-  const style = phaseGateChoke ? 'divider' : wantsDivider && rng.next() < (sealable ? 0.92 : 0.7) ? 'divider' : rng.next() < 0.35 ? 'pillars' : 'scatter';
+  const shuttleDivider = has('SHUTTLES') && canDivide;
+  const style = phaseGateChoke || shuttleDivider ? 'divider' : wantsDivider && rng.next() < (sealable ? 0.92 : 0.7) ? 'divider' : rng.next() < 0.35 ? 'pillars' : 'scatter';
   if (style === 'divider' && tether < 0 && hubs.length === 0) {
     const axis = rng.next() < 0.5 ? 'row' : 'col';
     const line = rng.int(2, 5);
     // A shuttle usually is the only way across.
-    const gapCount = phaseGateChoke
-      ? 1
-      : (has('PHASE_SHIFT') && mutations.length === 1) || (has('SHUTTLES') && rng.next() < 0.6)
-        ? 0
-        : rng.int(1, 3);
+    const gapCount = has('SHUTTLES')
+      ? 0
+      : phaseGateChoke
+        ? 1
+        : has('PHASE_SHIFT') && mutations.length === 1
+          ? 0
+          : rng.int(1, 3);
     const along = rng.shuffle([0, 1, 2, 3, 4, 5, 6]);
     const gapSet = new Set(along.slice(0, gapCount));
     for (let k = 0; k < N; k++) {
@@ -680,6 +683,63 @@ export function buildBoard(
     if (free !== undefined) setWall(free);
   }
 
+  // Crates can carry a key one tile farther than the courier can walk in the
+  // same number of moves. Build a short, clear push line on the start side of
+  // the lock divider so both mutations participate in the optimal solution.
+  const crates = p.crates ?? [];
+  const keys = p.keys ?? [];
+  if (has('CRATES') && has('KEYS') && crates.length > 0 && keys.length > 0) {
+    const oldCrate = toIdx(crates[0] as Coord);
+    const oldKey = toIdx(keys[0] as Coord);
+    b.occ[oldCrate] = 0;
+    b.occ[oldKey] = 0;
+
+    let chosen: { crate: number; key: number; path: number[] } | null = null;
+    for (const d of rng.shuffle(DIR_LIST)) {
+      for (const distance of [3, 4]) {
+        const path: number[] = [];
+        let cur = start;
+        let clear = true;
+        for (let n = 0; n < distance; n++) {
+          cur = stepIdx(cur, d);
+          if (
+            cur < 0 ||
+            b.wall[cur] ||
+            b.occ[cur] ||
+            b.ring[cur] ||
+            b.gaps.includes(cur) ||
+            (startSide !== 0 && b.sideOf(cur) !== startSide)
+          ) {
+            clear = false;
+            break;
+          }
+          path.push(cur);
+        }
+        if (clear && path.length === distance) {
+          chosen = {
+            crate: path[distance - 2] as number,
+            key: path[distance - 1] as number,
+            path
+          };
+          break;
+        }
+      }
+      if (chosen) break;
+    }
+
+    if (!chosen) {
+      b.occ[oldCrate] = 1;
+      b.occ[oldKey] = 1;
+      return null;
+    }
+    crates[0] = toCoord(chosen.crate);
+    keys[0] = toCoord(chosen.key);
+    p.crates = crates;
+    p.keys = keys;
+    // Reserve the approach as well as both objects from later wall placement.
+    for (const i of chosen.path) b.occ[i] = 1;
+  }
+
   // 10. Extra walls, fewer when the mutations already block a lot.
   const blockers = mutations.filter((m) =>
     ['KEYS', 'PAINT', 'MUD', 'CRATES', 'DECAY', 'INFECTION', 'PHASE_GATES', 'BLAST_DOORS', 'TURNTABLES', 'MAGNETISM', 'TETHER_PYLON', 'AFTERIMAGE', 'ECHO', 'ONE_WAY_GATES', 'PULSE_BEAM', 'FLOOD', 'PHASE_LAYERS'].includes(m)
@@ -725,14 +785,17 @@ export function ablate(p: Puzzle, m: MutationId): Puzzle {
 export type MutationImpact = {
   /** "unknown" means the solver hit its state budget; it is never a pass. */
   status: 'matters' | 'irrelevant' | 'unknown';
+  /** Why the mutation is proven relevant: a Par change, or a route-only control effect. */
+  evidence?: 'par' | 'route';
   /** Minimum par without the mutation, or null when no solution was found within the original par. */
   parWithout: number | null;
   explored: number;
 };
 
 /**
- * Proves whether a mutation changes the optimal move count.
+ * Compares the optimal move count with and without one mutation.
  * A search that is cut short is inconclusive, not evidence of impact.
+ * Route-only control evidence is handled separately by evaluate().
  */
 export function checkMutationImpact(
   p: Puzzle,
@@ -755,6 +818,7 @@ export function checkMutationImpact(
   }
   return {
     status: 'matters',
+    evidence: 'par',
     parWithout: result.solvable ? result.par : null,
     explored: result.explored
   };
@@ -904,6 +968,13 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   for (const evs of trace.events) {
     for (const e of evs) kinds.add(e.t === 'move' ? `move:${e.kind}` : e.t);
   }
+  const rotorTwistConsumed = trace.events.some((events, i) =>
+    events.some((event) => event.t === 'rotor') &&
+    res.path.slice(i + 1).some((action, offset) => {
+      const state = trace.states[i + 1 + offset];
+      return action !== 'W' && state !== undefined && state.pendingRot !== 0 && !state.stuck;
+    })
+  );
 
   let relevant = inRange && (hard || !climb);
   let decayFlat = false;
@@ -915,9 +986,18 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   for (const m of order) {
     if (!relevant) break;
     const available = Math.max(1, Math.floor(budget.left));
-    const impact = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available));
+    const ablation = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available));
+    budget.left -= ablation.explored;
+
+    // Rotors deliberately rotate the control mapping, not the board's move
+    // graph. That can change the exact inputs needed for a Par solution
+    // without changing the minimum move count. Accept this one route-only
+    // effect only when the selected optimal solution actually activates it.
+    const impact: MutationImpact =
+      m === 'ROTORS' && ablation.status !== 'matters' && rotorTwistConsumed
+        ? { ...ablation, status: 'matters', evidence: 'route' }
+        : ablation;
     mutationImpacts.push({ mutation: m, impact });
-    budget.left -= impact.explored;
     if (impact.status !== 'matters') {
       relevant = false;
       if (m === 'DECAY' && impact.status === 'irrelevant') decayFlat = true;
@@ -1012,7 +1092,7 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
 
   const lists = MOVABLE.filter((k) => (p[k] ?? []).length > 0);
   const aimed = (['conveyors', 'oneWays', 'vents', 'reflectors', 'rotors'] as const).filter((k) => p[k].length > 0);
-  const op = rng.int(0, 5);
+  const op = rng.int(0, 6);
   if (op === 0) {
     setGrid(spot(), '#');
   } else if (op === 1) {
@@ -1037,6 +1117,14 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
     const c = toCoord(rng.pick(free));
     if (which === 2) p.exit = c;
     else p.cells[which] = c;
+  } else if (op === 5 && (p.echoStart || p.droneStart)) {
+    // The echo and drone are movable puzzle features too. Without this nudge,
+    // hill-climbing can reject them as irrelevant but cannot move them into a
+    // useful plate, key, beam or route interaction.
+    const moveEcho = !!p.echoStart && (!p.droneStart || rng.next() < 0.5);
+    if (moveEcho) p.echoStart = to();
+    else if (p.droneStart) p.droneStart = to();
+    else return null;
   } else {
     setGrid(spot(), '#');
   }
@@ -1193,6 +1281,8 @@ export type GenerateReport = {
   relevant: boolean;
   hard: boolean;
   difficulty: number;
+  /** Completed Par ablations for every mutation in an accepted puzzle. */
+  mutationImpacts: { mutation: MutationId; impact: MutationImpact }[];
   fallback: boolean;
   attempts: number;
   statesUsed: number;
@@ -1306,6 +1396,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       relevant: true,
       hard: bestVerified.hard,
       difficulty: bestVerified.difficulty,
+      mutationImpacts: bestVerified.mutationImpacts,
       fallback: false,
       attempts: attempt,
       statesUsed: used
@@ -1324,6 +1415,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       relevant: fallbackScored.relevant,
       hard: fallbackScored.hard,
       difficulty: fallbackScored.difficulty,
+      mutationImpacts: fallbackScored.mutationImpacts,
       fallback: true,
       attempts: attempt,
       statesUsed: used + fallbackStatesUsed,
@@ -1356,6 +1448,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     relevant: false,
     hard: false,
     difficulty: 0,
+    mutationImpacts: [],
     fallback: true,
     attempts: attempt,
     statesUsed: used + fallbackStatesUsed + res.explored,

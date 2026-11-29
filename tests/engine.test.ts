@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { addDays } from '../src/shared/engine/date.ts';
-import { checkMutationImpact, generatePuzzle } from '../src/shared/engine/generator.ts';
+import { checkMutationImpact, generatePuzzle, generateWithReport } from '../src/shared/engine/generator.ts';
 import { parseActions } from '../src/shared/engine/grid.ts';
 import { initialState, replay, stateKey, step } from '../src/shared/engine/sim.ts';
 import { solve } from '../src/shared/engine/solver.ts';
@@ -27,9 +27,45 @@ test('engine source never touches randomness or the clock', () => {
   }
 });
 
-test('the same date always produces the same puzzle', () => {
+test('the same date always produces the same puzzle and reports every Par ablation', () => {
   for (const d of ['2026-11-30', '2026-12-02', '2026-12-06']) {
-    assert.equal(JSON.stringify(generatePuzzle(d)), JSON.stringify(generatePuzzle(d)));
+    const report = generateWithReport(d);
+    assert.equal(
+      report.relevant,
+      true,
+      `${d}: generator did not prove mutation relevance: ${JSON.stringify(report.diagnostics ?? null)}`
+    );
+    assert.deepEqual(
+      report.mutationImpacts.map(({ mutation }) => mutation).sort(),
+      [...report.puzzle.mutations].sort(),
+      `${d}: accepted puzzle is missing a mutation ablation`
+    );
+    for (const { mutation, impact } of report.mutationImpacts) {
+      assert.equal(impact.status, 'matters', `${d}: ${mutation} did not pass its ablation`);
+      if (impact.evidence === 'par') {
+        assert.ok(
+          impact.parWithout === null || impact.parWithout < report.puzzle.par,
+          `${d}: ${mutation} did not change minimum Par`
+        );
+      } else {
+        assert.equal(mutation, 'ROTORS', `${d}: only Rotors may use route-only relevance evidence`);
+        const actions = parseActions(report.puzzle.solution ?? '') ?? [];
+        const trace = replay(compileWorld(report.puzzle), actions);
+        const rotorTwistConsumed = trace.events.some((events, i) =>
+          events.some((event) => event.t === 'rotor') &&
+          actions.slice(i + 1).some((action, offset) => {
+            const state = trace.states[i + 1 + offset];
+            return action !== 'W' && state !== undefined && state.pendingRot !== 0 && !state.stuck;
+          })
+        );
+        assert.ok(
+          rotorTwistConsumed,
+          `${d}: Rotors was accepted without a queued twist changing a later directional input`
+        );
+        assert.equal(impact.parWithout, report.puzzle.par, `${d}: route-only proof should disclose unchanged Par`);
+      }
+    }
+    assert.equal(JSON.stringify(report.puzzle), JSON.stringify(generatePuzzle(d)));
   }
 });
 
