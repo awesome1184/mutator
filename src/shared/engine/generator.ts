@@ -16,7 +16,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Coord, Dir, MutationId, Puzzle } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 2;
+export const GENERATOR_VERSION = 3;
 const ABLATION_MAX_STATES = 160_000;
 const FALLBACK_VERIFICATION_BUDGET = 500_000;
 
@@ -678,6 +678,59 @@ export function buildBoard(
   for (const hub of hubs) {
     const free = rng.shuffle(ringOf(hub)).find((r) => !b.occ[r] && !b.wall[r]);
     if (free !== undefined) setWall(free);
+  }
+
+  // Crates can carry a key one tile farther than the courier can walk in the
+  // same number of moves. Build a short, clear push line on the start side of
+  // the lock divider so both mutations participate in the optimal solution.
+  if (has('CRATES') && has('KEYS') && p.crates.length > 0 && (p.keys ?? []).length > 0) {
+    const oldCrate = toIdx(p.crates[0] as Coord);
+    const oldKey = toIdx((p.keys as Coord[])[0] as Coord);
+    b.occ[oldCrate] = 0;
+    b.occ[oldKey] = 0;
+
+    let chosen: { crate: number; key: number; path: number[] } | null = null;
+    for (const d of rng.shuffle(DIR_LIST)) {
+      for (const distance of [3, 4]) {
+        const path: number[] = [];
+        let cur = start;
+        let clear = true;
+        for (let n = 0; n < distance; n++) {
+          cur = stepIdx(cur, d);
+          if (
+            cur < 0 ||
+            b.wall[cur] ||
+            b.occ[cur] ||
+            b.ring[cur] ||
+            b.gaps.includes(cur) ||
+            (startSide !== 0 && b.sideOf(cur) !== startSide)
+          ) {
+            clear = false;
+            break;
+          }
+          path.push(cur);
+        }
+        if (clear && path.length === distance) {
+          chosen = {
+            crate: path[distance - 2] as number,
+            key: path[distance - 1] as number,
+            path
+          };
+          break;
+        }
+      }
+      if (chosen) break;
+    }
+
+    if (!chosen) {
+      b.occ[oldCrate] = 1;
+      b.occ[oldKey] = 1;
+      return null;
+    }
+    p.crates[0] = toCoord(chosen.crate);
+    (p.keys as Coord[])[0] = toCoord(chosen.key);
+    // Reserve the approach as well as both objects from later wall placement.
+    for (const i of chosen.path) b.occ[i] = 1;
   }
 
   // 10. Extra walls, fewer when the mutations already block a lot.
