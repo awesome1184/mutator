@@ -30,7 +30,11 @@ test('engine source never touches randomness or the clock', () => {
 test('the same date always produces the same puzzle and reports every Par ablation', () => {
   for (const d of ['2026-11-30', '2026-12-02', '2026-12-06']) {
     const report = generateWithReport(d);
-    assert.equal(report.relevant, true, `${d}: generator did not prove mutation relevance`);
+    assert.equal(
+      report.relevant,
+      true,
+      `${d}: generator did not prove mutation relevance: ${JSON.stringify(report.diagnostics ?? null)}`
+    );
     assert.deepEqual(
       report.mutationImpacts.map(({ mutation }) => mutation).sort(),
       [...report.puzzle.mutations].sort(),
