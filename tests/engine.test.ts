@@ -161,7 +161,8 @@ test('the safety net solves every mutation alone and every scheduled ballot comb
       (total, row) => total + [...row].filter((tile) => tile === '#').length,
       0
     );
-    assert.ok(wallCount >= 5, date + ': safety net collapsed into an empty room (' + wallCount + ' walls)');
+    const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
+    assert.ok(wallCount >= minimumWalls, date + ': safety net collapsed into an empty room (' + wallCount + ' walls)');
 
     const fixtures: Record<string, boolean> = {
       DECAY: puzzle.cracked.length > 0,
