@@ -1845,8 +1845,24 @@ export function buildSafetyNetPuzzle(
         if (!randomBest || scored.score > randomBest.score) randomBest = scored;
         if (scored.relevant && scored.hard && scored.inRange) return scored.puzzle;
       }
-      // Keep the strongest random candidate as a fallback rather than
-      // throwing it away merely because it missed one quality gate.
+      // The normal generator climbs promising boards after its first pass.
+      // Give emergency Anomaly generation the same recovery mechanism.
+      if (randomBest && (!randomBest.relevant || !randomBest.hard || !randomBest.inRange)) {
+        const climbBudget: Budget = { left: 900_000 };
+        const climbed = climb(
+          randomBest,
+          plan.tier,
+          activeMutations,
+          climbBudget,
+          new SeededRng(seed + ':safety-climb:' + activeMutations.join('+')),
+          80
+        );
+        if (climbed.score > randomBest.score) randomBest = climbed;
+        if (randomBest.relevant && randomBest.hard && randomBest.inRange) return randomBest.puzzle;
+      }
+
+      // Keep the strongest searched/climbed candidate as a fallback rather
+      // than throwing it away merely because it missed one quality gate.
       if (randomBest) {
         const randomWalls = randomBest.puzzle.grid.reduce(
           (total, row) => total + [...row].filter((tile) => tile === '#').length,
