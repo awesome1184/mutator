@@ -25,7 +25,7 @@ export type Tier = {
 };
 
 export const TIERS: Record<number, Tier> = {
-  1: { id: 'warmup', label: 'Warm-up', slots: 1, par: [6, 14], walls: [4, 7], difficulty: 3, maxDifficulty: 12 },
+  1: { id: 'warmup', label: 'Warm-up', slots: 1, par: [6, 18], walls: [4, 7], difficulty: 3, maxDifficulty: 12 },
   2: { id: 'standard', label: 'Standard', slots: 2, par: [8, 13], walls: [2, 5], difficulty: 5, maxDifficulty: 14 },
   3: { id: 'tricky', label: 'Tricky', slots: 2, par: [9, 15], walls: [3, 6], difficulty: 7 },
   4: { id: 'tricky', label: 'Tricky', slots: 2, par: [10, 16], walls: [3, 6], difficulty: 8 },
@@ -123,7 +123,7 @@ export function dayPlan(dateKey: string): DayPlan {
   // Keep Ventilation available on single-mutation warm-ups as an introduction
   // to timing, without adding a second mutation to the puzzle.
   if (tier.slots === 1 && !candidates.includes('VENTILATION') && !clash('VENTILATION')) {
-    candidates = ['VENTILATION' as MutationId, ...candidates].slice(0, 3);
+    candidates = [...candidates.filter((m) => m !== 'VENTILATION').slice(0, 2), 'VENTILATION' as MutationId];
   }
 
   return { dateKey, number, weekday, tier, primary, tertiary, candidates };
