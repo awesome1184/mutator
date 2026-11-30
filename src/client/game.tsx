@@ -26,10 +26,11 @@ import { Forecast } from './game/Forecast.tsx';
 import { SoundGlyph } from './game/icons.tsx';
 import { ArchivePanel, RanksPanel, ResultPanel, YouPanel } from './game/Panels.tsx';
 import { Rules } from './game/Rules.tsx';
+import { Tutorial } from './game/Tutorial.tsx';
 import { Sheet } from './game/Sheet.tsx';
 import { useGame } from './game/useGame.ts';
 
-type SheetId = 'rules' | 'ranks' | 'you' | 'past' | 'result' | 'infinite' | null;
+type SheetId = 'tutorial' | 'rules' | 'ranks' | 'you' | 'past' | 'result' | 'infinite' | null;
 
 function requestedDate(): string | undefined {
   const fromPost = context?.postData?.date;
@@ -430,10 +431,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           </p>
         </div>
         <nav className="top-nav" aria-label="Menu">
-          <button type="button" onClick={() => setSheet('rules')}>
-            <span className="wide-only">Tutorial</span>
-            <span className="narrow-only">Rules</span>
-          </button>
+          <button type="button" onClick={() => setSheet('tutorial')}>How to play</button>
           {!infinite && (
             <>
               <button type="button" onClick={() => setSheet('ranks')}>Scores</button>
@@ -587,9 +585,14 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         )}
       </section>
 
+      {sheet === 'tutorial' && (
+        <Sheet title="How to play" onClose={() => setSheet(null)} wide>
+          <Tutorial onClose={() => setSheet(null)} onOpenRules={() => setSheet('rules')} />
+        </Sheet>
+      )}
       {sheet === 'rules' && (
-        <Sheet title="Tutorial & rules" onClose={() => setSheet(null)} wide>
-          <Rules puzzle={puzzle} seen={data.me?.seen ?? []} onClose={() => setSheet(null)} ranked={!infinite} />
+        <Sheet title="Rules & mutations" onClose={() => setSheet(null)} wide>
+          <Rules puzzle={puzzle} seen={data.me?.seen ?? []} ranked={!infinite} />
         </Sheet>
       )}
       {sheet === 'infinite' && (
