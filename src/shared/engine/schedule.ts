@@ -4,7 +4,7 @@
 //   candidates the day before; the winner is spliced into the next puzzle.
 // - Tuesday to Sunday also have a fixed "primary" mutation that cycles through
 //   the whole roster so every mutation shows up regularly.
-// - Monday is a gentle one-mutation warm-up; Sunday adds a third mutation.
+// - Monday is a lighter two-mutation warm-up; Sunday adds a third mutation.
 
 import { addDays, challengeNumber, weekdayOf } from './date.ts';
 import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
@@ -25,7 +25,7 @@ export type Tier = {
 };
 
 export const TIERS: Record<number, Tier> = {
-  1: { id: 'warmup', label: 'Warm-up', slots: 1, par: [6, 12], walls: [4, 7], difficulty: 4, maxDifficulty: 12 },
+  1: { id: 'warmup', label: 'Warm-up', slots: 2, par: [7, 12], walls: [4, 7], difficulty: 4, maxDifficulty: 12 },
   2: { id: 'standard', label: 'Standard', slots: 2, par: [8, 13], walls: [2, 5], difficulty: 5, maxDifficulty: 14 },
   3: { id: 'tricky', label: 'Tricky', slots: 2, par: [9, 15], walls: [3, 6], difficulty: 7 },
   4: { id: 'tricky', label: 'Tricky', slots: 2, par: [10, 16], walls: [3, 6], difficulty: 8 },
@@ -62,7 +62,7 @@ export type DayPlan = {
   number: number;
   weekday: number;
   tier: Tier;
-  /** Fixed mutation (null on Mondays). */
+  /** Fixed rotating mutation (null on single-slot days). */
   primary: MutationId | null;
   /** Sunday's extra fixed mutation. */
   tertiary: MutationId | null;
@@ -103,7 +103,7 @@ export function dayPlan(dateKey: string): DayPlan {
 
   const hostPresent = (c: MutationId): boolean => fixed.some((m) => MUTATIONS[c].hosts?.includes(m));
   const clash = (m: MutationId): boolean => fixed.some((f) => clashes(f, m));
-  // Hidden pools: at most one mild mutation per puzzle, and none on Mondays.
+  // Hidden pools: at most one mild mutation per puzzle.
   const mildTaken = tier.slots === 1 || fixed.some(isMild);
   const pool = ALL_MUTATIONS.filter(
     (m) =>
