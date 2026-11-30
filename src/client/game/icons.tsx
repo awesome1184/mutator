@@ -168,10 +168,11 @@ const GLYPHS: Record<MutationId, ReactElement> = {
       <path d="M5 11l6-6M5 7l2-2" />
     </g>
   ),
-  ROTORS: (
+  PURSUER: (
     <g {...P}>
-      <path d="M19 12a7 7 0 11-3-5.7" />
-      <path d="M16.5 2.5l-.5 4 4 .5" />
+      <path d="M12 2.5l8.5 5v9L12 21.5l-8.5-5v-9z" />
+      <circle cx="12" cy="12" r="2.8" />
+      <path d="M7.5 17h9" />
     </g>
   ),
   WRAPAROUND: (
