@@ -1454,6 +1454,14 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
   if (has('MIRROR_DRONE')) p.droneStart = { r: 0, c: 6 };
   if (has('ECHO')) p.echoStart = { r: 6, c: 0 };
   if (has('PULSE_BEAM')) p.beam = { axis: 'col', start: 0, step: 1 };
+  // Give the Reflectors + Ventilation + Mud combination a real route:
+  // the reflector redirects the lower approach toward Cell B, while mud lies
+  // on the return lane. Keep these fixtures distinct and solvable together.
+  if (has('REFLECTORS') && has('VENTILATION') && has('MUD')) {
+    p.reflectors = [{ r: 4, c: 3, rot: 1 }];
+    p.vents = [{ r: 2, c: 4, dir: 'R' }];
+    p.mud = [{ r: 4, c: 5 }];
+  }
   if (has('FLOOD')) {
     // The moving-cell + magnet combination uses the flood to close the
     // starting side after the courier has crossed the central pylon.
@@ -1670,6 +1678,18 @@ function addSafetyMaze(
   mark(puzzle.tether);
   markMany(puzzle.blight);
   markMany(puzzle.reflectors);
+  // Reserve effect destinations as well as the fixtures themselves. Otherwise
+  // the maze can wall off a vent's push or every possible reflector exit.
+  for (const vent of puzzle.vents) {
+    const landing = stepIdx(toIdx(vent), vent.dir);
+    if (landing >= 0) reserved[landing] = 1;
+  }
+  for (const reflector of puzzle.reflectors) {
+    for (const dir of DIR_LIST) {
+      const landing = stepIdx(toIdx(reflector), dir);
+      if (landing >= 0) reserved[landing] = 1;
+    }
+  }
   markMany(puzzle.oneWays);
   markMany(puzzle.vents);
   markMany(puzzle.phaseTiles);
