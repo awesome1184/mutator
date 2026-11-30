@@ -1,6 +1,7 @@
 name: Deploy verified MUTATOR build to GitHub Pages
 
 on:
+  # Keep a manual run available in the GitHub Actions UI.
   workflow_dispatch:
     inputs:
       source_branch:
@@ -10,6 +11,12 @@ on:
         default: devvit-game-of-the-day
         options:
           - devvit-game-of-the-day
+
+  # A commit to this dedicated branch lets the connected GitHub workflow
+  # trigger a deploy without deploying on ordinary game-branch pushes.
+  push:
+    branches:
+      - pages-deploy-trigger
 
 permissions:
   contents: read
@@ -27,7 +34,7 @@ jobs:
       - name: Check out verified game branch
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.source_branch }}
+          ref: ${{ inputs.source_branch || 'devvit-game-of-the-day' }}
 
       - name: Set up Node
         uses: actions/setup-node@v7
