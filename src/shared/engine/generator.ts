@@ -1940,16 +1940,17 @@ export function generateInfinitePuzzle(
 
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
+  const plan = dayPlan(dateKey);
+  const requireAnomalyQuality = plan.tier.id === 'anomaly';
   opts.onProgress?.({ phase: 'verifying' });
-  // A solvable board is not automatically a good daily puzzle. Never publish
-  // an emergency board that failed the same difficulty and ablation gates as
-  // the normal generator.
-  if (report.relevant && report.hard && hasVerifiedSolution(report.puzzle)) {
-    return report.puzzle;
-  }
+  // Lower tiers may use a simple playable rescue. Anomaly may not: its
+  // three-rule daily board must pass both the difficulty and ablation gates.
+  if (
+    hasVerifiedSolution(report.puzzle) &&
+    (!requireAnomalyQuality || (report.relevant && report.hard && report.diagnostics?.inRange !== false))
+  ) return report.puzzle;
 
   opts.onProgress?.({ phase: 'solving' });
-  const plan = dayPlan(dateKey);
   const rescue = buildSafetyNetPuzzle(
     dateKey,
     plan,
@@ -1958,6 +1959,11 @@ export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puz
     report.puzzle.seed + ':final-rescue'
   );
   opts.onProgress?.({ phase: 'verifying' });
+  if (!hasVerifiedSolution(rescue)) {
+    throw new Error('Safety-net solution verification failed for ' + dateKey);
+  }
+  if (!requireAnomalyQuality) return rescue;
+
   const rescueBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
   const rescueQuality = evaluate(
     rescue,
@@ -1968,17 +1974,8 @@ export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puz
     300_000,
     opts.onProgress
   );
-  if (
-    !rescueQuality ||
-    !rescueQuality.relevant ||
-    !rescueQuality.hard ||
-    !rescueQuality.inRange ||
-    !hasVerifiedSolution(rescueQuality.puzzle)
-  ) {
-    throw new Error(
-      'No difficulty-qualified safety-net puzzle for ' + dateKey +
-      ' (' + rescue.mutations.join('+') + ')'
-    );
+  if (!rescueQuality || !rescueQuality.relevant || !rescueQuality.hard || !rescueQuality.inRange || !hasVerifiedSolution(rescueQuality.puzzle)) {
+    throw new Error('No difficulty-qualified safety-net puzzle for ' + dateKey + ' (' + rescue.mutations.join('+') + ')');
   }
   return rescueQuality.puzzle;
 }
