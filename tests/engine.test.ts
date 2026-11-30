@@ -198,6 +198,18 @@ test('the safety net solves every mutation alone and every scheduled ballot comb
         assert.equal(fixtures[mutation], true, date + ': ' + mutation + ' is listed without its board fixture');
       }
     }
+    if (plan.tier.id === 'anomaly') {
+      const world = compileWorld(puzzle);
+      const difficulty = difficultyOf(world, initialState(world), puzzle.par);
+      assert.ok(
+        puzzle.par >= plan.tier.par[0] && puzzle.par <= plan.tier.par[1],
+        date + ': anomaly safety-net Par is outside the tier range (' + puzzle.par + ')'
+      );
+      assert.ok(
+        difficulty >= plan.tier.difficulty,
+        date + ': anomaly safety net is too easy (' + difficulty + ' difficulty)'
+      );
+    }
     return puzzle;
   };
 
