@@ -368,7 +368,7 @@ export const MUTATIONS: Record<MutationId, MutationMeta> = {
     ink: '#F06A45',
     darkText: false,
     short: 'A sentinel advances toward you after every turn.',
-    rule: 'After each turn, the pursuer takes one step along a shortest open route toward you. It stops one tile away and never enters your tile. Walls, crates, gates, beams, floodwater, blight and other pieces block its path. It ignores floor devices while moving, but its position blocks your movement.',
+    rule: 'After each turn, the pursuer takes one step along a shortest open route toward you. It stops one tile away and never enters your tile. Walls, crates, hatches, gates, beams, floodwater, blight and other pieces block its path. It ignores floor devices while moving, but its position blocks your movement.',
     tip: 'Use corners and moving barriers to make the pursuer take the long way around.',
     pool: 'core',
     timed: false
