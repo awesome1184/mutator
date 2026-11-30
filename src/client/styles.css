@@ -1778,7 +1778,8 @@ button.tape:hover .tape-strip {
 }
 
 .drone,
-.echo {
+.echo,
+.pursuer {
   transition: transform 140ms ease-out;
   z-index: 3;
 }
@@ -1905,13 +1906,6 @@ button.tape:hover .tape-strip {
 .prism-face {
   stroke: #b48bea;
   stroke-width: 11;
-}
-.rotor {
-  fill: none;
-  stroke: #00a396;
-  stroke-width: 7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 .portal {
   fill: none;
@@ -2190,6 +2184,22 @@ button.tape:hover .tape-strip {
 .drone .drone-seam {
   fill: none;
   stroke: #9c2a63;
+  stroke-width: 3;
+}
+.pursuer path {
+  fill: #F06A45;
+  stroke: #943A2B;
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+.pursuer circle {
+  fill: #FFE0D5;
+  stroke: #943A2B;
+  stroke-width: 4;
+}
+.pursuer .drone-seam {
+  fill: none;
+  stroke: #943A2B;
   stroke-width: 3;
 }
 .echo path {
