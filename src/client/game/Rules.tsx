@@ -53,12 +53,12 @@ function Tutorial({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function Rules({ puzzle, seen, onClose }: { puzzle: Puzzle; seen: MutationId[]; onClose: () => void }) {
+export function Rules({ puzzle, seen, onClose, ranked = true }: { puzzle: Puzzle; seen: MutationId[]; onClose: () => void; ranked?: boolean }) {
   const notes = interactionNotes(puzzle.mutations);
 
   return (
     <div className="rules">
-      <p className="lede">Collect two energy cells, then reach the exit. Each day brings a different mix of rules.</p>
+      <p className="lede">Collect two energy cells, then reach the exit. Every plate mixes in a different set of rules.</p>
 
       <h3>Tutorial</h3>
       <Tutorial onDone={onClose} />
@@ -85,7 +85,7 @@ export function Rules({ puzzle, seen, onClose }: { puzzle: Puzzle; seen: Mutatio
         <dt>Inspect</dt>
         <dd>Hover over a well, or press and hold it, to see what is there.</dd>
       </dl>
-      <p className="small muted">Invalid moves do not use a turn. Your first solve of the day is the result that counts.</p>
+      <p className="small muted">Invalid moves do not use a turn. {ranked ? 'Your first solve of the day is the result that counts.' : 'Infinite Mode runs are unranked and do not affect your daily result.'}</p>
 
       <h3>All mutation rules</h3>
       <p className="small muted">
