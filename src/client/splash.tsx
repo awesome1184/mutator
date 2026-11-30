@@ -37,7 +37,7 @@ function features(p: Puzzle): { r: number; c: number; ink: string }[] {
   add(p.oneWays, 'ONE_WAY_GATES');
   add(p.vents, 'VENTILATION');
   add(p.phaseTiles, 'PHASE_LAYERS');
-  add(p.rotors, 'ROTORS');
+  if (p.pursuerStart && p.mutations.includes('PURSUER')) add([p.pursuerStart], 'PURSUER');
   add(p.blight, 'INFECTION');
   add(p.cracked ?? [], 'DECAY');
   add(p.crates ?? [], 'CRATES');
