@@ -17,6 +17,9 @@ import type { Coord, Dir, MutationId, Puzzle } from './types.ts';
 import { compileWorld } from './world.ts';
 
 export const GENERATOR_VERSION = 4;
+// Keep the seeded board layout stream stable across engine-rule upgrades.
+// The rules version invalidates stored puzzles; it need not reshuffle every date.
+const BOARD_SEED_VERSION = 8;
 const ABLATION_MAX_STATES = 160_000;
 const FALLBACK_VERIFICATION_BUDGET = 500_000;
 
@@ -1319,7 +1322,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     mutations = mutations.filter((m) => m !== 'SKITTISH_CELLS');
   }
 
-  const seed = `${dateKey}:v${RULES_VERSION}:${mutations.join('+')}`;
+  const seed = `${dateKey}:v${BOARD_SEED_VERSION}:${mutations.join('+')}`;
   const maxAttempts = opts.maxAttempts ?? 120;
   // A fixed state budget (not a clock) keeps generation deterministic.
   const budget: Budget = { left: opts.stateBudget ?? 2_000_000 };
