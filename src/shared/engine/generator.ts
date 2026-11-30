@@ -1383,10 +1383,10 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
   if (has('CONVEYOR')) p.conveyors = [{ r: 2, c: 2, dir: 'R' }, { r: 4, c: 4, dir: 'L' }];
   if (has('PORTALS'))
     p.portals = [
-      { r: 0, c: 0, label: 0 },
-      { r: 6, c: 6, label: 1 },
-      { r: 6, c: 0, label: 2 },
-      { r: 0, c: 6, label: 3 }
+      { r: 1, c: 2, label: 0 },
+      { r: 1, c: 4, label: 1 },
+      { r: 5, c: 2, label: 2 },
+      { r: 5, c: 4, label: 3 }
     ];
   if (has('PHASE_GATES')) p.gates = [{ r: 2, c: 3, polarity: 0 }, { r: 4, c: 3, polarity: 1 }];
   if (has('BLAST_DOORS')) {
@@ -1741,9 +1741,9 @@ export function buildSafetyNetPuzzle(
   const sets: MutationId[][] = [completeMutations];
 
   const wallTargets = plan.tier.id === 'anomaly'
-    ? ([16, 15, 14, 13, 12, 11, 10, 9] as const)
+    ? ([22, 21, 20, 19, 18, 17, 16, 15] as const)
     : ([11, 10, 9, 8, 7, 6, 6, 5] as const);
-  const pocketCount = plan.tier.id === 'anomaly' ? 2 : 1;
+  const pocketCount = plan.tier.id === 'anomaly' ? 3 : 1;
   let best: { puzzle: Puzzle; score: number } | null = null;
 
   for (const active of sets) {
@@ -1797,14 +1797,19 @@ export function buildSafetyNetPuzzle(
         );
       }
 
-      // Hardness comes first. Par being inside a target band is not a
-      // substitute for a puzzle that actually demands planning.
+      // Hardness comes first. Among equally hard layouts, prefer the
+      // denser maze instead of rewarding a long but obvious straight route.
+      const wallCount = candidate.grid.reduce(
+        (total, row) => total + [...row].filter((tile) => tile === '#').length,
+        0
+      );
       const score =
-        (hard ? 100_000 : 0) +
-        (relevant ? 60_000 : 0) +
-        (inRange ? 30_000 : 0) +
-        Math.min(difficulty, 30) * 100 +
-        Math.min(candidate.par, hi) * 10 +
+        (hard ? 1_000_000 : 0) +
+        (relevant ? 500_000 : 0) +
+        (inRange ? 200_000 : 0) +
+        Math.min(difficulty, 30) * 10_000 +
+        wallCount * 100 +
+        Math.min(candidate.par, hi) +
         candidate.mutations.length;
       if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
       if (relevant && hard && inRange) return candidate;
