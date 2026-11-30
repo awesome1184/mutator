@@ -1006,34 +1006,180 @@ button.tape:hover .tape-strip {
   gap: 8px;
 }
 
-.tutorial {
+.guided-tutorial {
   display: grid;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--plate-line);
-  border-left: 4px solid var(--marker);
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.48);
+  gap: 16px;
 }
 
-.tutorial-top {
+.tutorial-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: 20px;
+}
+
+.tutorial-visual {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--plate-line);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.tutorial-visual-label,
+.tutorial-visual-caption {
+  color: var(--ink-soft);
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 0.11em;
+  text-align: center;
+}
+
+.tutorial-visual-label {
+  color: var(--marker);
+}
+
+.tutorial-visual-caption {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+}
+
+.tutorial-plate {
+  display: block;
+  width: 100%;
+  max-width: 350px;
+  margin: 0 auto;
+}
+
+.tutorial-plate-frame {
+  fill: var(--plate);
+  stroke: var(--plate-line);
+  stroke-width: 3;
+}
+
+.tutorial-well {
+  fill: var(--well);
+  stroke: var(--well-rim);
+  stroke-width: 3;
+}
+
+.tutorial-route {
+  fill: none;
+  stroke: var(--marker);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 2 10;
+  opacity: 0.48;
+}
+
+.tutorial-board-label {
+  fill: var(--ink-soft);
+  font-family: var(--font);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.tutorial-cell rect {
+  fill: #f1c64a;
+  stroke: #9a7410;
+  stroke-width: 2;
+}
+
+.tutorial-cell path {
+  fill: #fff;
+  stroke: #9a7410;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.tutorial-exit > rect {
+  fill: var(--marker);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.tutorial-exit-door {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.tutorial-exit-dot {
+  fill: #f1c64a;
+}
+
+.tutorial-exit-lock rect,
+.tutorial-exit-lock path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.3;
+  stroke-linejoin: round;
+}
+
+.tutorial-exit-lock rect {
+  fill: var(--marker);
+}
+
+.tutorial-exit-open {
+  opacity: 0;
+}
+
+.tutorial-courier-ring {
+  fill: #fff;
+  stroke: var(--courier-edge);
+  stroke-width: 3;
+}
+
+.tutorial-courier-core {
+  fill: var(--courier);
+  stroke: var(--courier-edge);
+  stroke-width: 2;
+}
+
+.tutorial-courier-mark {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tutorial-focus-ring {
+  fill: none;
+  stroke: #e5a900;
+  stroke-width: 3;
+  stroke-dasharray: 4 4;
+  animation: tutorial-focus 1.2s ease-in-out infinite;
+}
+
+.tutorial-mutation-markers {
+  fill: none;
+  stroke: #e5a900;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tutorial-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-}
-
-.tutorial-count {
-  color: var(--ink-soft);
+  gap: 10px;
+  color: var(--marker);
   font-size: 10px;
-  font-weight: 850;
+  font-weight: 900;
   letter-spacing: 0.1em;
 }
 
 .tutorial-progress {
   display: flex;
-  gap: 4px;
-  min-width: 76px;
+  gap: 5px;
 }
 
 .tutorial-progress span {
@@ -1047,15 +1193,72 @@ button.tape:hover .tape-strip {
   background: var(--marker);
 }
 
-.tutorial h4 {
-  font-size: 18px;
-  font-weight: 850;
-  line-height: 1.2;
+.tutorial-copy {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  min-width: 0;
 }
 
-.tutorial > p:not(.tutorial-count) {
-  max-width: 54ch;
-  line-height: 1.5;
+.tutorial-title {
+  font-size: clamp(20px, 3vw, 26px);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+}
+
+.tutorial-body {
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.tutorial-note {
+  padding: 10px 12px;
+  border-left: 3px solid #e5a900;
+  background: rgba(255, 255, 255, 0.58);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tutorial-mutation-examples {
+  display: grid;
+  gap: 8px;
+}
+
+.tutorial-mutation-examples > div {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  font-size: 12px;
+}
+
+.tutorial-mutation-examples strong,
+.tutorial-mutation-examples small {
+  display: block;
+}
+
+.tutorial-mutation-examples small {
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.tutorial-swatch {
+  width: 9px;
+  height: 9px;
+  margin-top: 3px;
+  border-radius: 2px;
+}
+
+.tutorial-swatch.gravity {
+  background: #3949ab;
+}
+
+.tutorial-swatch.portals {
+  background: #14a3c7;
 }
 
 .tutorial-actions {
@@ -1063,7 +1266,8 @@ button.tape:hover .tape-strip {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid var(--plate-line);
 }
 
 .tutorial-actions button:disabled {
@@ -1071,8 +1275,61 @@ button.tape:hover .tape-strip {
   cursor: default;
 }
 
-.tutorial-skip {
+.tutorial-rules-link {
   margin-left: auto;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+@keyframes tutorial-focus {
+  50% {
+    opacity: 0.45;
+    transform: scale(1.08);
+  }
+}
+
+@media (max-width: 620px) {
+  .tutorial-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .tutorial-visual {
+    width: min(100%, 340px);
+    margin: 0 auto;
+  }
+
+  .tutorial-plate {
+    max-width: 300px;
+  }
+
+  .tutorial-copy {
+    gap: 9px;
+  }
+
+  .tutorial-title {
+    font-size: 21px;
+  }
+
+  .tutorial-rules-link {
+    margin-left: 0;
+  }
+}
+
+@media (max-height: 740px) and (min-width: 621px) {
+  .tutorial-plate {
+    max-width: 290px;
+  }
+
+  .tutorial-copy {
+    gap: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-focus-ring {
+    animation: none;
+  }
 }
 
 .mutation-guide {
