@@ -780,7 +780,9 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
   }, [tick, reducedMotion]);
   const activeFx = expiredFxTick === tick ? [] : fx;
 
-  // Walk the courier through every tile it passed this move.
+  // Walk the courier through every tile it passed this move. A new puzzle
+  // can reuse the same tick value as the previous one, so the world and
+  // current position must also trigger a visual-position sync.
   useEffect(() => {
     timers.current.forEach((t) => window.clearTimeout(t));
     timers.current = [];
@@ -788,6 +790,7 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
     if (reducedMotion || points.length <= 1) {
       setCourierAt(state.pos);
       setWarping(false);
+      setLeaping(false);
       return;
     }
     const STEP = 90;
@@ -808,7 +811,7 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
     timers.current.push(window.setTimeout(() => setCourierAt(state.pos), points.length * STEP));
     return () => timers.current.forEach((t) => window.clearTimeout(t));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick]);
+  }, [tick, world, state.pos, reducedMotion]);
 
   useEffect(() => {
     if (bumps === 0 || reducedMotion) return;
