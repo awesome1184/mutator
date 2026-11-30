@@ -1736,16 +1736,9 @@ export function buildSafetyNetPuzzle(
     }
   }
   const keptPick = pick && completeMutations.includes(pick) ? pick : pick ?? completeMutations[0] ?? null;
+  // Never rescue a three-mutation puzzle by silently discarding two of its
+  // rules. Search alternate layouts with the complete normalized mutation set.
   const sets: MutationId[][] = [completeMutations];
-  if (keptPick && !sets.some((set) => set.length === 1 && set[0] === keptPick)) {
-    const pickOnly = [keptPick];
-    const hosts = MUTATIONS[keptPick]?.hosts;
-    if (hosts && !pickOnly.some((mutation) => hosts.includes(mutation))) {
-      pickOnly.push(new SeededRng(seed + ':host:' + keptPick).pick(hosts));
-    }
-    sets.push(pickOnly);
-  }
-  if (!sets.some((set) => set.length === 0)) sets.push([]);
 
   const wallTargets = plan.tier.id === 'anomaly'
     ? ([16, 15, 14, 13, 12, 11, 10, 9] as const)
