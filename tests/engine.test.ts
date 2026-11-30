@@ -148,6 +148,9 @@ test('the safety net solves every mutation alone and every scheduled ballot comb
     const puzzle = buildSafetyNetPuzzle(date, plan, mutations, pick);
     assert.ok(puzzle.mutations.length === 0 || puzzle.mutations.includes(pick ?? puzzle.mutations[0]!), `${date}: safety net discarded the vote`);
     assert.equal(puzzle.communityPick, pick);
+    for (const mutation of mutations) {
+      assert.ok(puzzle.mutations.includes(mutation), date + ': safety net silently dropped ' + mutation);
+    }
     const actions = parseActions(puzzle.solution ?? '');
     assert.ok(actions, `${date}: safety net has no route`);
     const result = replay(compileWorld(puzzle), actions);
@@ -207,7 +210,11 @@ test('the safety net solves every mutation alone and every scheduled ballot comb
       );
       assert.ok(
         difficulty >= plan.tier.difficulty,
-        date + ': anomaly safety net is too easy (' + difficulty + ' difficulty)'
+        date + ': anomaly safety net is too easy (' + difficulty +
+          ' difficulty, par ' + puzzle.par +
+          ', mutations ' + puzzle.mutations.join('+') +
+          ', walls ' + wallCount +
+          ', grid ' + puzzle.grid.join('/') + ')'
       );
     }
     return puzzle;
