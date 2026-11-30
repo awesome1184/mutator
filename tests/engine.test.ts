@@ -130,7 +130,7 @@ test('2026-12-19 keeps the voted-in Magnetism mutation and verifies both rules',
   const report = generateWithReport(date, { pick: 'MAGNETISM' });
   assert.equal(report.puzzle.communityPick, 'MAGNETISM');
   assert.deepEqual(report.puzzle.mutations, ['FLOOD', 'MAGNETISM']);
-  assert.equal(report.puzzle.generatorVersion, 8);
+  assert.equal(report.puzzle.generatorVersion, 9);
   assert.equal(report.relevant, true, JSON.stringify(report.diagnostics ?? null));
   assert.deepEqual(
     report.mutationImpacts.map(({ mutation }) => mutation).sort(),
