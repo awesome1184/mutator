@@ -155,7 +155,7 @@ function blocked(ctx: Ctx, i: number, dir: Dir | null, who: Mover, sight = false
   if (lk >= 0 && !(ctx.locksOpen & (1 << lk)) && !(who === 'courier' && !sight && ctx.keys > 0)) return true;
   // Chasm (Shuttles): only the courier can step onto a shuttle parked there.
   if (ctx.w.chasm[i] && ((who !== 'courier' && who !== 'crate') || !shuttleHere(ctx.w, i, ctx.turn))) return true;
-  if (who === 'courier' && ctx.lit && ctx.lit[i]) return true;
+  if ((who === 'courier' || who === 'pursuer') && ctx.lit && ctx.lit[i]) return true;
   if (who !== 'drone' && ctx.drone === i) return true;
   if (who !== 'echo' && ctx.echo === i) return true;
   if (who !== 'courier' && ctx.pos === i) return true;
