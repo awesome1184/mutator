@@ -149,6 +149,89 @@ test('pursuer follows a shortest route, stops adjacent, and blocks the courier',
   assert.equal(second.state.pursuer, at(1, 2), 'the pursuer stops one tile away');
 });
 
+test('pursuer stops diagonally and leaves the left-edge escape lane open', () => {
+  const p = makePuzzle({
+    mutations: ['PURSUER'],
+    start: co(3, 0),
+    cells: [co(0, 0), co(6, 6)],
+    exit: co(3, 6),
+    pursuerStart: co(2, 1)
+  });
+  const w = compileWorld(p);
+  const held = step(w, initialState(w), 'W');
+  assert.ok(held.ok);
+  assert.equal(held.state.pursuer, at(2, 1), 'diagonal adjacency is close enough');
+  const right = step(w, held.state, 'R');
+  assert.ok(right.ok, 'the pursuer must not occupy the only rightward escape tile');
+  assert.equal(right.state.pos, at(3, 1));
+});
+
+test('pursuer is carried by conveyors while pathfinding', () => {
+  const p = makePuzzle({
+    mutations: ['PURSUER', 'CONVEYOR'],
+    start: co(3, 0),
+    cells: [co(0, 0), co(6, 6)],
+    exit: co(3, 6),
+    pursuerStart: co(0, 1),
+    conveyors: [{ r: 1, c: 1, dir: 'D' }]
+  });
+  const w = compileWorld(p);
+  const r = step(w, initialState(w), 'W');
+  assert.ok(r.ok);
+  assert.equal(r.state.pursuer, at(2, 1));
+  assert.ok(r.events.some((e) => e.t === 'pursuer' && e.from === at(1, 1) && e.to === at(2, 1)));
+});
+
+test('pursuer is launched by springs while pathfinding', () => {
+  const p = makePuzzle({
+    mutations: ['PURSUER', 'SPRINGS'],
+    start: co(4, 0),
+    cells: [co(0, 0), co(6, 6)],
+    exit: co(4, 6),
+    pursuerStart: co(0, 1),
+    springs: [co(1, 1)]
+  });
+  const w = compileWorld(p);
+  const r = step(w, initialState(w), 'W');
+  assert.ok(r.ok);
+  assert.equal(r.state.pursuer, at(3, 1));
+  assert.ok(r.events.some((e) => e.t === 'pursuer' && e.from === at(1, 1) && e.to === at(3, 1)));
+});
+
+test('v9 pursuer keeps its original cardinal stopping rule', () => {
+  const p = makePuzzle({
+    v: 9,
+    mutations: ['PURSUER'],
+    start: co(3, 0),
+    cells: [co(0, 0), co(6, 6)],
+    exit: co(3, 6),
+    pursuerStart: co(2, 1)
+  });
+  const w = compileWorld(p);
+  const r = step(w, initialState(w), 'W');
+  assert.ok(r.ok);
+  assert.equal(r.state.pursuer, at(3, 1), 'v9 historical rules stop only on cardinal adjacency');
+});
+
+test('frozen v8 Rotor puzzles still queue and consume their input rotation', () => {
+  const p = makePuzzle({
+    v: 8,
+    mutations: ['ROTORS'],
+    start: co(3, 0),
+    cells: [co(3, 2), co(3, 4)],
+    exit: co(3, 6),
+    rotors: [{ r: 3, c: 1, rot: 1 }]
+  });
+  const w = compileWorld(p);
+  const first = step(w, initialState(w), 'R');
+  assert.ok(first.ok);
+  assert.equal(first.state.pendingRot, 1);
+  const second = step(w, first.state, 'R');
+  assert.ok(second.ok);
+  assert.equal(second.state.pos, at(4, 1));
+  assert.equal(second.state.pendingRot, 0);
+});
+
 test('mutation relevance detects a mutation that leaves par unchanged', () => {
   const p = makePuzzle({ mutations: ['CONVEYOR'], conveyors: [] });
   const full = solve(compileWorld(p));

@@ -6,6 +6,7 @@ import { createMemoryKv } from '../src/shared/memoryKv.ts';
 import { castVote, getState, loadPuzzle, prepareTomorrow, submit, type Env } from '../src/shared/service.ts';
 import { GENERATOR_VERSION, generatePuzzle } from '../src/shared/engine/generator.ts';
 import { RULES_VERSION } from '../src/shared/engine/grid.ts';
+import { co, makePuzzle } from './helpers.ts';
 
 function envFor(kv: ReturnType<typeof createMemoryKv>, name: string | null, date: string, hour = 12): Env {
   return { kv, now: () => dateToMs(date) + hour * 3_600_000, user: { name, avatar: null } };
@@ -102,4 +103,67 @@ test('a draft from an older generator is rebuilt before it is served', async () 
   await prepareTomorrow(envFor(kv, null, addDays(day, -1)));
   const refreshed = JSON.parse(kv.data.hash[`drafts:v${RULES_VERSION}:${day}`]!.none!) as { generatorVersion?: number };
   assert.equal(refreshed.generatorVersion, GENERATOR_VERSION);
+});
+
+test('frozen v8 Rotor puzzles keep their original rules and existing scores', async () => {
+  const kv = createMemoryKv();
+  const date = '2026-12-08';
+  const legacy = makePuzzle({
+    v: 8,
+    dateKey: date,
+    mutations: ['ROTORS'],
+    start: co(3, 0),
+    cells: [co(3, 2), co(3, 4)],
+    exit: co(3, 6),
+    rotors: [{ r: 0, c: 0, rot: 1 }],
+    par: 6,
+    solution: 'RRRRRR'
+  });
+  const priorResult = {
+    date, moves: 6, par: 6, stars: 3, rewinds: 0, clean: true,
+    route: 'RRRRRR', at: dateToMs(date) + 60_000
+  };
+  await kv.set('puzzle:v8:' + date, JSON.stringify(legacy));
+  await kv.hSet('results:' + date, { alice: JSON.stringify(priorResult) });
+  await kv.hSet('stats:' + date, { solvers: '1', parCount: '1', cleanCount: '1' });
+  await kv.hSet('dist:' + date, { '6': '1' });
+  await kv.zAdd('board:' + date, 'alice', 600_000_001);
+
+  const alice = await getState(envFor(kv, 'alice', date), date);
+  assert.equal(alice.puzzle.v, 8);
+  assert.ok(alice.puzzle.mutations.includes('ROTORS'));
+  assert.equal(alice.puzzle.solution, 'RRRRRR');
+  assert.equal(alice.result?.route, 'RRRRRR');
+  assert.equal(alice.day.solvers, 1);
+  assert.equal(await kv.get('puzzle:v' + RULES_VERSION + ':' + date), null);
+
+  const bob = await getState(envFor(kv, 'bob', date), date);
+  assert.equal(bob.puzzle.v, 8);
+  assert.equal(bob.puzzle.solution, undefined);
+  const solved = await submit(envFor(kv, 'bob', date), { date, route: 'RRRRRR', rewinds: 0 });
+  assert.equal(solved.accepted, true);
+  assert.equal(solved.ranked, true);
+  assert.equal(solved.day.solvers, 2);
+  assert.ok(await kv.hGet('results:' + date, 'alice'));
+});
+
+test('frozen v9 puzzles are served without regenerating under v10 rules', async () => {
+  const kv = createMemoryKv();
+  const date = '2026-12-09';
+  const legacy = makePuzzle({ v: 9, dateKey: date, mutations: ['PURSUER'], pursuerStart: co(0, 2) });
+  await kv.set('puzzle:v9:' + date, JSON.stringify(legacy));
+  const loaded = await loadPuzzle(envFor(kv, null, date), date);
+  assert.equal(loaded.v, 9);
+  assert.ok(loaded.mutations.includes('PURSUER'));
+  assert.equal(await kv.get('puzzle:v' + RULES_VERSION + ':' + date), null);
+});
+
+test('missing frozen puzzle caches never reattach old scores to a regenerated board', async () => {
+  const kv = createMemoryKv();
+  const date = '2026-12-10';
+  await kv.hSet('results:' + date, { alice: JSON.stringify({ date, moves: 6 }) });
+  await assert.rejects(
+    () => loadPuzzle(envFor(kv, null, date), date),
+    /historical scores exist but its puzzle cache is missing/
+  );
 });
