@@ -16,7 +16,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Coord, Dir, MutationId, Puzzle } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 3;
+export const GENERATOR_VERSION = 4;
 const ABLATION_MAX_STATES = 160_000;
 const FALLBACK_VERIFICATION_BUDGET = 500_000;
 
@@ -79,7 +79,7 @@ function blankPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[], pi
     oneWays: [],
     vents: [],
     phaseTiles: [],
-    rotors: [],
+    pursuerStart: null,
     crates: [],
     springs: [],
     paintPads: [],
@@ -321,6 +321,11 @@ export function buildBoard(
     if (e < 0) e = claim(b);
     if (e < 0) return null;
     p.echoStart = toCoord(e);
+  }
+  if (has('PURSUER')) {
+    const hunter = claim(b, (i) => i !== exit && manhattan(i, start) >= 3 && manhattan(i, exit) >= 2);
+    if (hunter < 0) return null;
+    p.pursuerStart = toCoord(hunter);
   }
 
   // 7. Portals.
@@ -568,13 +573,6 @@ export function buildBoard(
       p.vents.push({ ...toCoord(t), dir: rng.pick(dirs) });
     }
   }
-  if (has('ROTORS')) {
-    const n = rng.int(2, 4);
-    for (let k = 0; k < n; k++) {
-      const t = claim(b, undefined, true);
-      if (t >= 0) p.rotors.push({ ...toCoord(t), rot: rng.next() < 0.5 ? 1 : -1 });
-    }
-  }
   if (has('SPRINGS')) {
     const n = rng.int(2, 4);
     for (let k = 0; k < n; k++) {
@@ -742,7 +740,7 @@ export function buildBoard(
 
   // 10. Extra walls, fewer when the mutations already block a lot.
   const blockers = mutations.filter((m) =>
-    ['KEYS', 'PAINT', 'MUD', 'CRATES', 'DECAY', 'INFECTION', 'PHASE_GATES', 'BLAST_DOORS', 'TURNTABLES', 'MAGNETISM', 'TETHER_PYLON', 'AFTERIMAGE', 'ECHO', 'ONE_WAY_GATES', 'PULSE_BEAM', 'FLOOD', 'PHASE_LAYERS'].includes(m)
+    ['KEYS', 'PAINT', 'MUD', 'CRATES', 'DECAY', 'INFECTION', 'PHASE_GATES', 'BLAST_DOORS', 'TURNTABLES', 'MAGNETISM', 'TETHER_PYLON', 'AFTERIMAGE', 'ECHO', 'ONE_WAY_GATES', 'PULSE_BEAM', 'FLOOD', 'PHASE_LAYERS', 'PURSUER'].includes(m)
   ).length;
   const [wMin, wMax] = tier.walls;
   const extra = Math.max(0, rng.int(wMin, wMax + 1) - blockers - (style === 'divider' ? 3 : 0));
@@ -785,8 +783,8 @@ export function ablate(p: Puzzle, m: MutationId): Puzzle {
 export type MutationImpact = {
   /** "unknown" means the solver hit its state budget; it is never a pass. */
   status: 'matters' | 'irrelevant' | 'unknown';
-  /** Why the mutation is proven relevant: a Par change, or a route-only control effect. */
-  evidence?: 'par' | 'route';
+  /** The mutation is relevant because removing it changes the optimal Par. */
+  evidence?: 'par';
   /** Minimum par without the mutation, or null when no solution was found within the original par. */
   parWithout: number | null;
   explored: number;
@@ -968,14 +966,6 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   for (const evs of trace.events) {
     for (const e of evs) kinds.add(e.t === 'move' ? `move:${e.kind}` : e.t);
   }
-  const rotorTwistConsumed = trace.events.some((events, i) =>
-    events.some((event) => event.t === 'rotor') &&
-    res.path.slice(i + 1).some((action, offset) => {
-      const state = trace.states[i + 1 + offset];
-      return action !== 'W' && state !== undefined && state.pendingRot !== 0 && !state.stuck;
-    })
-  );
-
   let relevant = inRange && (hard || !climb);
   let decayFlat = false;
   const mutationImpacts: { mutation: MutationId; impact: MutationImpact }[] = [];
@@ -989,14 +979,7 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
     const ablation = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available));
     budget.left -= ablation.explored;
 
-    // Rotors deliberately rotate the control mapping, not the board's move
-    // graph. That can change the exact inputs needed for a Par solution
-    // without changing the minimum move count. Accept this one route-only
-    // effect only when the selected optimal solution actually activates it.
-    const impact: MutationImpact =
-      m === 'ROTORS' && ablation.status !== 'matters' && rotorTwistConsumed
-        ? { ...ablation, status: 'matters', evidence: 'route' }
-        : ablation;
+    const impact: MutationImpact = ablation;
     mutationImpacts.push({ mutation: m, impact });
     if (impact.status !== 'matters') {
       relevant = false;
@@ -1240,7 +1223,7 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
   if (has('ONE_WAY_GATES')) p.oneWays = [{ r: 2, c: 3, dir: 'R' }];
   if (has('VENTILATION')) p.vents = [{ r: 4, c: 4, dir: 'U' }];
   if (has('PHASE_LAYERS')) p.phaseTiles = [{ r: 3, c: 2, layer: 0 }, { r: 3, c: 4, layer: 1 }];
-  if (has('ROTORS')) p.rotors = [{ r: 2, c: 2, rot: 1 }];
+  if (has('PURSUER')) p.pursuerStart = { r: 1, c: 3 };
   if (has('CRATES')) p.crates = [{ r: 4, c: 3 }];
   if (has('SPRINGS')) p.springs = [{ r: 4, c: 2 }];
   if (has('PAINT')) {
