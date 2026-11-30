@@ -1348,7 +1348,7 @@ export type GenerateReport = {
   relevant: boolean;
   hard: boolean;
   difficulty: number;
-  /** Completed Par ablations for every mutation in an accepted puzzle. */
+  /** Completed relevance checks for every mutation in an accepted puzzle. */
   mutationImpacts: { mutation: MutationId; impact: MutationImpact }[];
   fallback: boolean;
   attempts: number;
