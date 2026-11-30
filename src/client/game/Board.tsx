@@ -588,7 +588,7 @@ function Puck({
   reducedMotion
 }: {
   at: number;
-  path?: PuckTrack;
+  path: PuckTrack | undefined;
   tick: number;
   reducedMotion: boolean;
 }) {
@@ -1154,7 +1154,7 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
           ) : null
         )}
 
-        {state.crates.map((c) =>
+        {state.crates.map((c, k) =>
           world.has.PUCKS ? (
             <Puck
               key={puckTrackByEnd.has(c) ? `puck-${tick}-${puckTrackByEnd.get(c)?.id}` : `puck-static-${c}`}
