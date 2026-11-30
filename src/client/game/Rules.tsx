@@ -53,9 +53,10 @@ export function Rules({ puzzle, seen }: { puzzle: Puzzle; seen: MutationId[] }) 
       <ol className="turn-order">
         <li>You move.</li>
         <li>The echo repeats your previous move and the drone mirrors this one.</li>
-        <li>The well you landed on acts: portal, belt, vent, prism, rotor, spring, then ice.</li>
+        <li>The well you landed on acts: portal, belt, vent, prism, spring, then ice.</li>
         <li>Charged cells push or pull, then magnets pull.</li>
         <li>Gravity pulls, and the tether snaps you back.</li>
+        <li>The pursuer advances one step toward you, if present.</li>
         <li>The board moves on: orbits, afterimage, cracks, blight, gears, shuttles, then the exit hatch.</li>
       </ol>
 
