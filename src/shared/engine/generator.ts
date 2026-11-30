@@ -1791,7 +1791,7 @@ export function buildSafetyNetPuzzle(
   const sets: MutationId[][] = [completeMutations];
 
   const wallTargets = plan.tier.id === 'anomaly'
-    ? ([22, 21, 20, 19, 18, 17, 16, 15] as const)
+    ? ([22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
     : ([11, 10, 9, 8, 7, 6, 6, 5] as const);
   const pocketCount = plan.tier.id === 'anomaly' ? 3 : 1;
   let best: { puzzle: Puzzle; score: number } | null = null;
@@ -1813,10 +1813,11 @@ export function buildSafetyNetPuzzle(
     // combinations need a different topology. Give Anomaly one additional
     // deterministic search using the same builder, solver, difficulty model,
     // and mutation-ablation proof as ordinary generation.
-    {
-      const anomaly = plan.tier.id === 'anomaly';
-      const searchBudget: Budget = { left: anomaly ? 1_200_000 : 700_000 };
-      const searchAttempts = anomaly ? 32 : 12;
+    if (plan.tier.id === 'anomaly') {
+      // Match the normal generator's deterministic search scale. A handful
+      // of emergency attempts is not enough to find quality three-rule boards.
+      const searchBudget: Budget = { left: 2_000_000 };
+      const searchAttempts = 120;
       let randomBest: Scored | null = null;
       for (let attempt = 0; attempt < searchAttempts && searchBudget.left > 0; attempt++) {
         const board = buildBoard(
@@ -1843,6 +1844,25 @@ export function buildSafetyNetPuzzle(
         if (!scored) continue;
         if (!randomBest || scored.score > randomBest.score) randomBest = scored;
         if (scored.relevant && scored.hard && scored.inRange) return scored.puzzle;
+      }
+      // Keep the strongest random candidate as a fallback rather than
+      // throwing it away merely because it missed one quality gate.
+      if (randomBest) {
+        const randomWalls = randomBest.puzzle.grid.reduce(
+          (total, row) => total + [...row].filter((tile) => tile === '#').length,
+          0
+        );
+        const randomScore =
+          (randomBest.hard ? 1_000_000 : 0) +
+          (randomBest.relevant ? 500_000 : 0) +
+          (randomBest.inRange ? 200_000 : 0) +
+          Math.min(randomBest.difficulty, 30) * 10_000 +
+          randomWalls * 100 +
+          Math.min(randomBest.puzzle.par, 22) +
+          randomBest.puzzle.mutations.length;
+        if (!best || randomScore > best.score) {
+          best = { puzzle: randomBest.puzzle, score: randomScore };
+        }
       }
     }
 
