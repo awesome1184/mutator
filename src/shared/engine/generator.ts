@@ -1335,8 +1335,8 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
     ];
     p.start = { r: 3, c: 0 };
     p.cells = [
-      { r: 1, c: 5 },
-      { r: 5, c: 5 }
+      { r: 1, c: 4 },
+      { r: 5, c: 4 }
     ];
     p.exit = { r: 3, c: 6 };
   }
