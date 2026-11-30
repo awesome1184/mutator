@@ -22,7 +22,7 @@ const NOTES: Record<string, string> = {
   'MAGNETIC_CELLS+MAGNETISM': 'Cells push or pull first, then magnets pull. Two shoves in one move.',
   'BLAST_DOORS+ECHO': 'The echo presses plates one move after you, which is a delayed switch.',
   'CRYO_SLICK+REFLECTORS': 'A slide that hits a prism turns 90° and carries on.',
-  'INERTIA+ROTORS': 'Momentum follows the direction you actually moved, after the rotor twist.',
+  'INERTIA+PURSUER': 'A double move buys you extra distance before the pursuer gets its turn. Use it to escape a corridor.',
   'ONE_WAY_GATES+REFLECTORS': 'A prism-bent move still has to match the gate’s arrow.',
   'MAGNETIC_CELLS+WRAPAROUND': 'Charged cells reach across the edges.',
   'SKITTISH_CELLS+WRAPAROUND': 'There are no corners. Cells flee across the edges, so trap them against walls.',
