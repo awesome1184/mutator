@@ -266,12 +266,21 @@ export function ResultPanel(p: ResultProps) {
   const mutationCount = Math.max(p.puzzle.mutations.length, 1);
   const mutationChipWidth = Math.min(326, (1040 - mutationGap * (mutationCount - 1)) / mutationCount);
   const mutationRowWidth = mutationCount * mutationChipWidth + mutationGap * (mutationCount - 1);
+
   return (
     <div className="result">
       <figure className="result-share">
         <svg
           ref={cardRef}
-          cl          <rect width="1200" height="630" fill="#3d45c2" />
+          className="result-card-art"
+          width="1200"
+          height="630"
+          viewBox="0 0 1200 630"
+          role="img"
+          aria-label={`MUTATOR puzzle ${p.puzzle.number}: ${r.moves} moves, par ${r.par}, ${r.stars} stars.`}
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect width="1200" height="630" fill="#3d45c2" />
           <circle cx="1090" cy="55" r="220" fill="#ffffff" fillOpacity=".07" />
           <circle cx="80" cy="610" r="175" fill="#171b73" fillOpacity=".12" />
           <rect x="28" y="28" width="1144" height="574" rx="14" fill="#f7f8fc" />
@@ -282,7 +291,16 @@ export function ResultPanel(p: ResultProps) {
           </text>
           <path d="M84 184H1116" stroke="#d6dbef" strokeWidth="2" />
 
-          <text x="220" y="350" textAnchor="middle" fill="#3d45c2" fontFamily="Arial, sans-serif" fontSize={r.moves >= 1000 ? 112 : r.moves >= 100 ? 142 : r.moves >= 10 ? 164 : 184} fontWeight="900" letterSpacing="-5">{r.moves}</text>
+          <text
+            x="220"
+            y="350"
+            textAnchor="middle"
+            fill="#3d45c2"
+            fontFamily="Arial, sans-serif"
+            fontSize={r.moves >= 1000 ? 112 : r.moves >= 100 ? 142 : r.moves >= 10 ? 164 : 184}
+            fontWeight="900"
+            letterSpacing="-5"
+          >{r.moves}</text>
           <text x="220" y="402" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="23" fontWeight="800" letterSpacing="4">MOVES</text>
 
           <path d="M405 218V464" stroke="#d6dbef" strokeWidth="3" />
@@ -297,7 +315,7 @@ export function ResultPanel(p: ResultProps) {
 
           <path d="M720 218V464" stroke="#d6dbef" strokeWidth="3" />
           <rect x="760" y="220" width="356" height="252" rx="18" fill="#eef0fb" />
-          <text x="938" y="270" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="17" fontWeight="800" letterSpacing="2">TWO CELLS. ONE EXIT.</text>
+          <text x="938" y="270" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="18" fontWeight="800" letterSpacing="2">THE ROUTE</text>
           <path d="M870 352H890 M970 352H1002" fill="none" stroke="#aab2d4" strokeWidth="6" strokeLinecap="round" />
 
           <circle cx="835" cy="352" r="36" fill="#fff0bd" stroke="#c58b00" strokeWidth="4" />
@@ -315,18 +333,19 @@ export function ResultPanel(p: ResultProps) {
           <path d="M1033 354H1050 M1043 346L1051 354L1043 362" fill="none" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
           <circle cx="1027" cy="354" r="3" fill="#f2b200" />
 
-          <path d="M84 496H1116" stroke="#d6dbef" strokeWidth="2" />
+          <path d="M84 486H1116" stroke="#d6dbef" strokeWidth="2" />
+          <text x="600" y="510" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="14" fontWeight="800" letterSpacing="2">TODAY'S MUTATIONS</text>
           {p.puzzle.mutations.map((m, i) => (
             <g
               key={m}
-              transform={`translate(${(1200 - mutationRowWidth) / 2 + i * (mutationChipWidth + mutationGap)} 530)`}
+              transform={`translate(${(1200 - mutationRowWidth) / 2 + i * (mutationChipWidth + mutationGap)} 522)`}
             >
               <rect width={mutationChipWidth} height="48" rx="7" fill="#ffffff" stroke="#d6dbef" strokeWidth="2" />
               <rect width="10" height="48" rx="5" fill={MUTATIONS[m].ink} />
               <text
                 x="26"
                 y="31"
-                textLength={Math.max(110, mutationChipWidth - 46)}
+                textLength={Math.max(24, mutationChipWidth - 46)}
                 lengthAdjust="spacingAndGlyphs"
                 fill="#1d1b45"
                 fontFamily="Arial, sans-serif"
@@ -335,10 +354,7 @@ export function ResultPanel(p: ResultProps) {
               >{MUTATIONS[m].name}</text>
             </g>
           ))}
-          <text x="1116" y="585" textAnchor="end" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="15" fontWeight="700" letterSpacing="1.8">TWO CELLS. ONE EXIT.</text>ontFamily="Arial, sans-serif" fontSize="21" fontWeight="700">{MUTATIONS[m].name}</text>
-            </g>
-          ))}
-          <text x="1110" y="585" textAnchor="end" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="16" fontWeight="700" letterSpacing="2">TWO CELLS. ONE EXIT.</text>
+          <text x="1116" y="589" textAnchor="end" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="14" fontWeight="700" letterSpacing="1.8">TWO CELLS. ONE EXIT.</text>
         </svg>
         <figcaption className="result-share-caption">Your MUTATOR result, ready to save and share.</figcaption>
       </figure>
@@ -354,7 +370,6 @@ export function ResultPanel(p: ResultProps) {
           Practice run. Your counted result today is {p.official.moves} moves.
         </p>
       )}
-
 
       {p.me && p.me.streak > 0 && (
         <p className="streak-line">
