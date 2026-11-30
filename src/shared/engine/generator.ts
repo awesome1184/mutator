@@ -1789,6 +1789,41 @@ export function buildSafetyNetPuzzle(
         activeMutations.push(new SeededRng(seed + ':host:' + catalyst).pick(hosts));
       }
     }
+    // The curated rescue is deliberately stable, but some three-rule
+    // combinations need a different topology. Give Anomaly one additional
+    // deterministic search using the same builder, solver, difficulty model,
+    // and mutation-ablation proof as ordinary generation.
+    if (plan.tier.id === 'anomaly') {
+      const searchBudget: Budget = { left: 1_200_000 };
+      let randomBest: Scored | null = null;
+      for (let attempt = 0; attempt < 32 && searchBudget.left > 0; attempt++) {
+        const board = buildBoard(
+          dateKey,
+          plan,
+          activeMutations,
+          pick,
+          seed + ':safety-search',
+          attempt
+        );
+        if (!board) continue;
+        if (
+          activeMutations.includes('DECAY') &&
+          !placeCracks(board, plan.tier, new SeededRng(seed + ':safety-cracks:' + attempt), searchBudget)
+        ) continue;
+        const scored = evaluate(
+          board,
+          plan.tier,
+          searchBudget,
+          randomBest,
+          false,
+          45_000
+        );
+        if (!scored) continue;
+        if (!randomBest || scored.score > randomBest.score) randomBest = scored;
+        if (scored.relevant && scored.hard && scored.inRange) return scored.puzzle;
+      }
+    }
+
     const base = fallbackPuzzle(dateKey, plan, activeMutations, pick, seed);
     let bestForSet: { puzzle: Puzzle; score: number } | null = null;
 
