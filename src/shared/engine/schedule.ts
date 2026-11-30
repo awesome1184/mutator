@@ -52,7 +52,7 @@ const WARMUP_POOL: readonly MutationId[] = [
   'CRATES',
   'MUD',
   'PUCKS'
-];
+].filter((m) => MUTATIONS[m].pool === 'core');
 
 export function isMild(m: MutationId): boolean {
   return MUTATIONS[m].pool === 'mild';
