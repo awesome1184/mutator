@@ -585,7 +585,7 @@ test('mutation pools: never two mild mutations, and single-slot warm-ups avoid m
   }
 });
 
-test('Infinite Mode chooses seeded-random schedule-compatible mutations instead of its displayed day's roster', () => {
+test("Infinite Mode chooses seeded-random schedule-compatible mutations instead of its displayed day's roster", () => {
   const plans = [
     dayPlan('2026-11-30'),
     dayPlan('2026-12-01'),
