@@ -5,6 +5,7 @@ import { dayPlan } from '../src/shared/engine/schedule.ts';
 import { createMemoryKv } from '../src/shared/memoryKv.ts';
 import { castVote, getState, loadPuzzle, prepareTomorrow, submit, type Env } from '../src/shared/service.ts';
 import { GENERATOR_VERSION, generatePuzzle } from '../src/shared/engine/generator.ts';
+import { RULES_VERSION } from '../src/shared/engine/grid.ts';
 
 function envFor(kv: ReturnType<typeof createMemoryKv>, name: string | null, date: string, hour = 12): Env {
   return { kv, now: () => dateToMs(date) + hour * 3_600_000, user: { name, avatar: null } };
@@ -83,12 +84,12 @@ test('a puzzle built the day before is the one that gets served', async () => {
   const day = '2026-12-07';
   const left = await prepareTomorrow(envFor(kv, null, addDays(day, -1)));
   assert.equal(left, dayPlan(day).candidates.length);
-  const draft = kv.data.hash[`drafts:v8:${day}`]?.none;
+  const draft = kv.data.hash[`drafts:v${RULES_VERSION}:${day}`]?.none;
   assert.ok(draft);
   const served = await loadPuzzle(envFor(kv, null, day), day);
   assert.equal(JSON.stringify(served), draft);
   assert.equal(JSON.stringify(served), JSON.stringify(generatePuzzle(day)));
-  assert.equal(kv.data.hash[`drafts:v8:${day}`], undefined);
+  assert.equal(kv.data.hash[`drafts:v${RULES_VERSION}:${day}`], undefined);
 });
 
 test('a draft from an older generator is rebuilt before it is served', async () => {
@@ -96,9 +97,9 @@ test('a draft from an older generator is rebuilt before it is served', async () 
   const day = '2026-12-07';
   const oldDraft = { ...generatePuzzle(day) };
   delete oldDraft.generatorVersion;
-  kv.data.hash[`drafts:v8:${day}`] = { none: JSON.stringify(oldDraft) };
+  kv.data.hash[`drafts:v${RULES_VERSION}:${day}`] = { none: JSON.stringify(oldDraft) };
 
   await prepareTomorrow(envFor(kv, null, addDays(day, -1)));
-  const refreshed = JSON.parse(kv.data.hash[`drafts:v8:${day}`]!.none!) as { generatorVersion?: number };
+  const refreshed = JSON.parse(kv.data.hash[`drafts:v${RULES_VERSION}:${day}`]!.none!) as { generatorVersion?: number };
   assert.equal(refreshed.generatorVersion, GENERATOR_VERSION);
 });
