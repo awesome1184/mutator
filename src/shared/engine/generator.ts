@@ -13,10 +13,10 @@ import { initialState, replay } from './sim.ts';
 import { difficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
-import type { Coord, Dir, MutationId, Puzzle } from './types.ts';
+import type { Action, Coord, Dir, MutationId, Puzzle } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 6;
+export const GENERATOR_VERSION = 7;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
@@ -799,28 +799,43 @@ export function ablate(p: Puzzle, m: MutationId): Puzzle {
 export type MutationImpact = {
   /** "unknown" means the solver hit its state budget; it is never a pass. */
   status: 'matters' | 'irrelevant' | 'unknown';
-  /** The mutation is relevant because removing it changes the optimal Par. */
-  evidence?: 'par';
+  /** Removing the mutation changes optimal Par or the optimal movement/state route. */
+  evidence?: 'par' | 'route';
   /** Minimum par without the mutation, or null when no solution was found within the original par. */
   parWithout: number | null;
   explored: number;
 };
 
+/** Fingerprint the optimal play, not just its action string: forced movement can alter
+ * the courier's route even when the same inputs are optimal with or without a rule. */
+function routeSignature(p: Puzzle, path: readonly Action[]): string {
+  const trace = replay(compileWorld(p), path);
+  if (!trace.ok || !trace.solved) return 'invalid';
+  return [
+    path.join(''),
+    ...trace.states.map((s) =>
+      [s.pos, s.got, s.cells.join('.'), s.crates.join('.'), s.drone, s.echo, s.pursuer,
+       Number(s.doorsOpen), s.paint, s.keys, s.keysTaken, s.locksOpen].join(',')
+    )
+  ].join('|');
+}
+
 /**
- * Compares the optimal move count with and without one mutation.
+ * Compares the optimal route with and without one mutation.
  * A search that is cut short is inconclusive, not evidence of impact.
- * Route-only control evidence is handled separately by evaluate().
  */
 export function checkMutationImpact(
   p: Puzzle,
   mutation: MutationId,
   par: number,
-  maxStates = ABLATION_MAX_STATES
+  maxStates = ABLATION_MAX_STATES,
+  referencePath?: readonly Action[]
 ): MutationImpact {
   if (!p.mutations.includes(mutation)) {
     return { status: 'irrelevant', parWithout: par, explored: 0 };
   }
-  const result = solve(compileWorld(ablate(p, mutation)), {
+  const without = ablate(p, mutation);
+  const result = solve(compileWorld(without), {
     maxDepth: par,
     maxStates: Math.max(1, Math.floor(maxStates))
   });
@@ -828,6 +843,12 @@ export function checkMutationImpact(
     return { status: 'unknown', parWithout: null, explored: result.explored };
   }
   if (result.solvable && result.par === par) {
+    // A mutation can leave Par unchanged while still forcing a different optimal
+    // route (for example, Magnetism's pull or Flood closing a shortcut). Only
+    // accept that as relevance when the complete replayed state path differs.
+    if (referencePath && routeSignature(p, referencePath) !== routeSignature(without, result.path)) {
+      return { status: 'matters', evidence: 'route', parWithout: result.par, explored: result.explored };
+    }
     return { status: 'irrelevant', parWithout: result.par, explored: result.explored };
   }
   return {
@@ -989,10 +1010,11 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   // evidence: an exhausted state budget leaves relevance unproven and rejects
   // this candidate.
   const order = [...p.mutations].sort((a, b) => Number(b === 'DECAY' || b === 'INFECTION') - Number(a === 'DECAY' || a === 'INFECTION'));
-  for (const m of order) {
-    if (!relevant) break;
+  // Once one mutation fails, keep measuring the rest. This makes the report
+  // diagnostic for multi-mutation days instead of hiding every later ablation.
+  if (relevant) for (const m of order) {
     const available = Math.max(1, Math.floor(budget.left));
-    const ablation = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available));
+    const ablation = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available), res.path);
     budget.left -= ablation.explored;
 
     const impact: MutationImpact = ablation;
@@ -1091,7 +1113,7 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
 
   const lists = MOVABLE.filter((k) => (p[k] ?? []).length > 0);
   const aimed = (['conveyors', 'oneWays', 'vents', 'reflectors'] as const).filter((k) => p[k].length > 0);
-  const op = rng.int(0, 6);
+  const op = rng.int(0, 8);
   if (op === 0) {
     setGrid(spot(), '#');
   } else if (op === 1) {
@@ -1124,6 +1146,52 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
     if (moveEcho) p.echoStart = to();
     else if (p.droneStart) p.droneStart = to();
     else return null;
+  } else if (op === 6 && p.magnets.length > 0) {
+    // A magnet only matters when its pull intersects a route. Move one beside
+    // a clear line from a tile the naive route actually visits.
+    const routeTiles = new Set(path);
+    const placements: number[] = [];
+    for (const from of routeTiles) {
+      if (from < 0 || from >= CELLS || wallAt(from)) continue;
+      for (const d of DIRS) {
+        let at = from;
+        for (let distance = 1; distance < N; distance++) {
+          at = stepIdx(at, d);
+          if (at < 0 || wallAt(at) || occ[at] || fixed[at]) break;
+          if (distance >= 2 && !routeTiles.has(at)) placements.push(at);
+        }
+      }
+    }
+    if (placements.length === 0) return null;
+    const k = rng.int(0, p.magnets.length);
+    const old = toIdx(p.magnets[k] as Coord);
+    const destination = rng.pick(placements);
+    setGrid(old, '.');
+    p.magnets[k] = toCoord(destination);
+    setGrid(destination, '#');
+  } else if (op === 7 && p.flood) {
+    // Try other safe edges, preferring the one that would close the most
+    // tiles on the current route after the water begins to rise.
+    const distanceToEdge = (i: number, edge: Dir): number => {
+      if (edge === 'U') return rowOf(i);
+      if (edge === 'D') return N - 1 - rowOf(i);
+      if (edge === 'L') return colOf(i);
+      return N - 1 - colOf(i);
+    };
+    const safe = DIR_LIST.filter((edge) =>
+      distanceToEdge(toIdx(p.start), edge) >= 2 && distanceToEdge(toIdx(p.exit), edge) >= 2
+    );
+    const alternatives = safe.filter((edge) => edge !== p.flood?.edge);
+    if (alternatives.length === 0) return null;
+    const exposure = (edge: Dir): number =>
+      path.reduce((sum, tile, turn) => {
+        const depth = Math.min(2, Math.floor(turn / 3));
+        return sum + (depth > 0 && distanceToEdge(tile, edge) < depth ? 1 : 0);
+      }, 0);
+    const scores = alternatives.map((edge) => ({ edge, score: exposure(edge) }));
+    const bestExposure = Math.max(...scores.map((s) => s.score));
+    const choices = bestExposure > 0 ? scores.filter((s) => s.score === bestExposure).map((s) => s.edge) : alternatives;
+    p.flood = { ...p.flood, edge: rng.pick(choices) };
   } else {
     setGrid(spot(), '#');
   }
