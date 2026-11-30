@@ -191,9 +191,11 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   const game = useGame(puzzle, practice, onSolved);
   const { world, run, state } = game;
   const previews = useMemo(() => previewActions(world, state), [world, state]);
+  const infiniteGenerationRef = useRef(0);
 
   const loadInfinite = async (tier: TierId, index: number): Promise<void> => {
     if (generatingInfinite) return;
+    const generationId = ++infiniteGenerationRef.current;
     setGeneratingInfinite(true);
     setSheet(null);
     // Let the loading state paint before the generator starts its search.
@@ -201,6 +203,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
     try {
       const { generateInfinitePuzzle } = await import('../shared/engine/generator.ts');
       const nextPuzzle = generateInfinitePuzzle(tier, index);
+      if (generationId !== infiniteGenerationRef.current) return;
       setInfinite({ tier, index });
       setPuzzle(nextPuzzle);
       setPractice(false);
@@ -211,13 +214,16 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
       setInfo(null);
       setReplaying(false);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Could not generate an Infinite Mode puzzle.');
+      if (generationId === infiniteGenerationRef.current) {
+        showToast(e instanceof Error ? e.message : 'Could not generate an Infinite Mode puzzle.');
+      }
     } finally {
-      setGeneratingInfinite(false);
+      if (generationId === infiniteGenerationRef.current) setGeneratingInfinite(false);
     }
   };
 
   const returnToDaily = (): void => {
+    infiniteGenerationRef.current++;
     setInfinite(null);
     setPuzzle(initial.puzzle);
     setPractice(!!initial.result);
