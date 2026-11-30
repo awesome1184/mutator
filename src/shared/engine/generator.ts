@@ -1671,9 +1671,18 @@ export function buildSafetyNetPuzzle(
   let best: { puzzle: Puzzle; score: number } | null = null;
 
   for (const active of sets) {
-    const activeMutations = keptPick
+    const selectedMutations = keptPick
       ? (active.includes(keptPick) ? active : [keptPick])
       : active;
+    const activeMutations = Array.from(new Set(selectedMutations));
+    // Also normalize the pick-only and last-resort sets. A catalyst must
+    // never survive without its host just because a fallback branch removed it.
+    for (const catalyst of [...activeMutations]) {
+      const hosts = MUTATIONS[catalyst]?.hosts;
+      if (hosts && !activeMutations.some((mutation) => hosts.includes(mutation))) {
+        activeMutations.push(new SeededRng(seed + ':host:' + catalyst).pick(hosts));
+      }
+    }
     const base = fallbackPuzzle(dateKey, plan, activeMutations, pick, seed);
     let bestForSet: { puzzle: Puzzle; score: number } | null = null;
 
