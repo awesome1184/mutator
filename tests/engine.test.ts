@@ -90,6 +90,31 @@ test('Monday warm-up Vents puzzle includes an objective detour and meets its dif
   assert.equal(hasSingleEntrancePocket, true, 'one objective should require a deliberate single-entry detour');
 });
 
+test('Wednesday Tricky puzzles meet the difficulty floor and force an objective detour', () => {
+  const date = '2026-12-02';
+  const plan = dayPlan(date);
+  assert.equal(plan.weekday, 3);
+  assert.equal(plan.tier.id, 'tricky');
+  const report = generateWithReport(date);
+  assert.equal(report.relevant, true, JSON.stringify(report.diagnostics ?? null));
+  assert.equal(report.hard, true, `Wednesday difficulty ${report.difficulty}; ${JSON.stringify(report.diagnostics ?? null)}`);
+  assert.ok(report.difficulty >= plan.tier.difficulty);
+  assert.ok(report.puzzle.par >= plan.tier.par[0] && report.puzzle.par <= plan.tier.par[1]);
+
+  const targets = [...report.puzzle.cells, report.puzzle.exit];
+  const hasSingleEntrancePocket = targets.some((target) => {
+    const at = target.r * 7 + target.c;
+    const openNeighbours = [
+      target.r > 0 ? at - 7 : -1,
+      target.c < 6 ? at + 1 : -1,
+      target.r < 6 ? at + 7 : -1,
+      target.c > 0 ? at - 1 : -1
+    ].filter((i) => i >= 0 && report.puzzle.grid[Math.floor(i / 7)]?.[i % 7] !== '#');
+    return openNeighbours.length === 1;
+  });
+  assert.equal(hasSingleEntrancePocket, true, 'Wednesday should require a deliberate single-entry objective detour');
+});
+
 test('2026-12-19 keeps the voted-in Magnetism mutation and verifies both rules', () => {
   const date = '2026-12-19';
   const plan = dayPlan(date);
