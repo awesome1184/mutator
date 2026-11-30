@@ -9,11 +9,11 @@ import type { ArchiveEntry, LeaderboardResponse, Result, StateResponse, SubmitRe
 import { padNumber, prettyDate } from '../shared/engine/date.ts';
 import { previewActions } from '../shared/engine/forecast.ts';
 import { parseActions } from '../shared/engine/grid.ts';
-import { ALL_MUTATIONS, MUTATIONS } from '../shared/engine/mutations.ts';
+import { MUTATIONS } from '../shared/engine/mutations.ts';
 import { TIERS } from '../shared/engine/schedule.ts';
-import type { Action, MutationId, Puzzle, StepEvent } from '../shared/engine/types.ts';
+import type { Action, MutationId, Puzzle, StepEvent, TierId } from '../shared/engine/types.ts';
 import { shareText } from '../shared/scoring.ts';
-import { dayOffset, getApi, jumpToDay, STANDALONE } from './lib/api.ts';
+import { getApi, STANDALONE } from './lib/api.ts';
 import { play, isMuted, setMuted } from './lib/sound.ts';
 import { load, save } from './lib/storage.ts';
 import { Board, PAINT_INK } from './game/Board.tsx';
@@ -29,7 +29,7 @@ import { Rules } from './game/Rules.tsx';
 import { Sheet } from './game/Sheet.tsx';
 import { useGame } from './game/useGame.ts';
 
-type SheetId = 'rules' | 'ranks' | 'you' | 'past' | 'result' | null;
+type SheetId = 'rules' | 'ranks' | 'you' | 'past' | 'result' | 'infinite' | null;
 
 function requestedDate(): string | undefined {
   const fromPost = context?.postData?.date;
@@ -90,21 +90,9 @@ function App() {
     }
   }, []);
 
-  // Bumped by the standalone Next day button.
-  const [clock, setClock] = useState(0);
-  useEffect(() => {
-    const on = (): void => {
-      setData(null);
-      setDate(undefined);
-      setClock((n) => n + 1);
-    };
-    window.addEventListener('mutator-day', on);
-    return () => window.removeEventListener('mutator-day', on);
-  }, []);
-
   useEffect(() => {
     void loadState(date);
-  }, [date, clock, loadState]);
+  }, [date, loadState]);
 
   if (error) {
     return (
@@ -123,7 +111,7 @@ function App() {
       <main className="app center">
         <div className="loading" aria-live="polite">
           <PlateMark />
-          <p>{dayOffset() > 0 ? 'Preparing the next plate…' : 'Preparing today’s plate…'}</p>
+          <p>Preparing today’s plate…</p>
         </div>
       </main>
     );
@@ -160,12 +148,19 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   const [replaying, setReplaying] = useState(false);
   const [flairBusy, setFlairBusy] = useState(false);
   const [info, setInfo] = useState<string | null>(null);
+  const [infinite, setInfinite] = useState<{ tier: TierId; index: number } | null>(null);
+  const [infiniteResult, setInfiniteResult] = useState<{ moves: number; rewinds: number } | null>(null);
+  const [generatingInfinite, setGeneratingInfinite] = useState(false);
   const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, []);
   const loggedIn = !!data.user.name;
   const solvedOfficially = !!data.result;
 
   const onSolved = useCallback(
     async (route: string, rewinds: number) => {
+      if (infinite) {
+        setInfiniteResult({ moves: route.length, rewinds });
+        return;
+      }
       setSubmitting(true);
       try {
         const api = await getApi();
@@ -190,16 +185,55 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         setSubmitting(false);
       }
     },
-    [data.date, reducedMotion]
+    [data.date, reducedMotion, infinite]
   );
 
   const game = useGame(puzzle, practice, onSolved);
   const { world, run, state } = game;
   const previews = useMemo(() => previewActions(world, state), [world, state]);
 
+  const loadInfinite = async (tier: TierId, index: number): Promise<void> => {
+    if (generatingInfinite) return;
+    setGeneratingInfinite(true);
+    setSheet(null);
+    // Let the loading state paint before the generator starts its search.
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
+    try {
+      const { generateInfinitePuzzle } = await import('../shared/engine/generator.ts');
+      const nextPuzzle = generateInfinitePuzzle(tier, index);
+      setInfinite({ tier, index });
+      setPuzzle(nextPuzzle);
+      setPractice(false);
+      setLastResult(null);
+      setInfiniteResult(null);
+      setExpandedMutation(null);
+      setFocus(null);
+      setInfo(null);
+      setReplaying(false);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Could not generate an Infinite Mode puzzle.');
+    } finally {
+      setGeneratingInfinite(false);
+    }
+  };
+
+  const returnToDaily = (): void => {
+    setInfinite(null);
+    setPuzzle(initial.puzzle);
+    setPractice(!!initial.result);
+    setLastResult(initial.result);
+    setInfiniteResult(null);
+    setGeneratingInfinite(false);
+    setExpandedMutation(null);
+    setFocus(null);
+    setInfo(null);
+    setReplaying(false);
+    setSheet(initial.result ? 'result' : null);
+  };
+
   const act = useCallback(
     (a: Action) => {
-      if (state.solved || replaying || sheet) return;
+      if (state.solved || replaying || sheet || generatingInfinite) return;
       const res = game.move(a);
       if (!res.ok) {
         play('bump');
@@ -214,7 +248,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         save('mutator-hint-seen', true);
       }
     },
-    [state.solved, replaying, sheet, game, hintSeen]
+    [state.solved, replaying, sheet, game, hintSeen, generatingInfinite]
   );
 
   const undo = useCallback(() => {
@@ -350,7 +384,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   const tier = TIERS[puzzle.weekday];
   const cellsGot = ((state.got & 1) !== 0 ? 1 : 0) + ((state.got & 2) !== 0 ? 1 : 0);
   const isPast = data.date !== data.today;
-  const shownResult = lastResult ?? data.result;
+  const shownResult = infinite ? null : lastResult ?? data.result;
   const firstVisit = !hintSeen && run.route.length === 0 && !replaying;
   const outOfCharge = world.has.LOW_CHARGE === true && state.charge <= 0 && !state.solved;
   const note = replaying
@@ -369,10 +403,14 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         <div className="brand">
           <Wordmark weekday={puzzle.weekday} ink={MUTATIONS[puzzle.mutations[0] ?? 'GRAVITY'].ink} />
           <p className="issue">
-            <span className="issue-no">#{padNumber(puzzle.number)}</span>
-            <span className="issue-date">{prettyDate(puzzle.dateKey)}</span>
+            <span className="issue-no">{infinite ? `INFINITE #${padNumber(infinite.index)}` : `#${padNumber(puzzle.number)}`}</span>
+            <span className="issue-date">{infinite ? 'Random puzzle' : prettyDate(puzzle.dateKey)}</span>
             {tier && <Difficulty tier={tier.id} label={tier.label} />}
-            {STANDALONE && <NextDay />}
+            {infinite ? (
+              <button type="button" className="mode-btn" onClick={returnToDaily}>Daily puzzle</button>
+            ) : (
+              <button type="button" className="mode-btn" onClick={() => setSheet('infinite')}>Infinite mode</button>
+            )}
           </p>
         </div>
         <nav className="top-nav" aria-label="Menu">
@@ -380,15 +418,13 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
             <span className="wide-only">Tutorial</span>
             <span className="narrow-only">Rules</span>
           </button>
-          <button type="button" onClick={() => setSheet('ranks')}>
-            Scores
-          </button>
-          <button type="button" onClick={() => setSheet('you')}>
-            You
-          </button>
-          <button type="button" onClick={() => setSheet('past')}>
-            Past
-          </button>
+          {!infinite && (
+            <>
+              <button type="button" onClick={() => setSheet('ranks')}>Scores</button>
+              <button type="button" onClick={() => setSheet('you')}>You</button>
+              <button type="button" onClick={() => setSheet('past')}>Past</button>
+            </>
+          )}
           <button
             type="button"
             className={`icon-btn${showLandings ? ' on' : ''}`}
@@ -509,12 +545,30 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           state={state}
           previews={previews}
           canUndo={run.route.length > 0}
-          disabled={state.solved || replaying || submitting}
+          disabled={state.solved || replaying || submitting || generatingInfinite}
           onAction={act}
           onUndo={undo}
           onRestart={restart}
           onFocus={setFocus}
         />
+        {infinite && infiniteResult && (
+          <section className="infinite-complete" aria-live="polite">
+            <p className="infinite-kicker">PLATE {padNumber(infinite.index)} COMPLETE</p>
+            <p className="infinite-score">
+              {infiniteResult.moves} moves <span>·</span> par {puzzle.par}
+            </p>
+            <p className="muted small">
+              {infiniteResult.moves <= puzzle.par ? 'Solved on par.' : `${infiniteResult.moves - puzzle.par} over par.`}
+              {infiniteResult.rewinds > 0 ? ` ${infiniteResult.rewinds} undos or restarts.` : ' No undos or restarts.'}
+            </p>
+            <div className="infinite-actions">
+              <button type="button" className="btn" onClick={() => void loadInfinite(infinite.tier, infinite.index + 1)}>
+                Next puzzle
+              </button>
+              <button type="button" className="btn ghost" onClick={returnToDaily}>Daily puzzle</button>
+            </div>
+          </section>
+        )}
       </section>
 
       {sheet === 'rules' && (
@@ -522,12 +576,17 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           <Rules puzzle={puzzle} seen={data.me?.seen ?? []} onClose={() => setSheet(null)} />
         </Sheet>
       )}
-      {sheet === 'ranks' && (
+      {sheet === 'infinite' && (
+        <Sheet title="Infinite mode" onClose={() => setSheet(null)}>
+          <InfinitePicker onStart={(tierId) => void loadInfinite(tierId, 1)} disabled={generatingInfinite} />
+        </Sheet>
+      )}
+      {sheet === 'ranks' && !infinite && (
         <Sheet title={`Scores for #${padNumber(puzzle.number)}`} onClose={() => setSheet(null)}>
           <RanksPanel data={ranks} me={data.user.name} loading={!ranks} />
         </Sheet>
       )}
-      {sheet === 'you' && (
+      {sheet === 'you' && !infinite && (
         <Sheet title={data.user.name ? `u/${data.user.name}` : 'You'} onClose={() => setSheet(null)}>
           <YouPanel me={data.me} loggedIn={loggedIn} flairBusy={flairBusy} onFlair={(on) => void flair(on)}>
             <section className="settings">
@@ -558,10 +617,9 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           </YouPanel>
         </Sheet>
       )}
-      {sheet === 'past' && (
+      {sheet === 'past' && !infinite && (
         <Sheet title="Past puzzles" onClose={() => setSheet(null)}>
           <ArchivePanel days={past} current={data.date} onOpen={openDay} />
-          {STANDALONE && <BenchPicker current={puzzle.mutations} />}
         </Sheet>
       )}
       {sheet === 'result' && shownResult && (
@@ -588,6 +646,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           />
         </Sheet>
       )}
+      {generatingInfinite && <div className="infinite-generating" role="status">Generating a fresh puzzle…</div>}
       <Toasts />
     </main>
   );
@@ -610,54 +669,40 @@ function Caption({ text, fallback }: { text: string | null; fallback: string }) 
   );
 }
 
-/** Standalone only: move the clock on a day to test the next puzzle, votes and streaks. */
-function NextDay() {
-  const ahead = dayOffset();
-  return (
-    <span className="test-day">
-      <button type="button" className="test-btn" onClick={() => jumpToDay(ahead + 1)} title="Testing: move the clock to the next day">
-        Next day
-      </button>
-      {ahead > 0 && (
-        <button type="button" className="test-btn quiet" onClick={() => jumpToDay(0)} title="Testing: back to the real date">
-          {ahead === 1 ? '1 day ahead' : `${ahead} days ahead`}, reset
-        </button>
-      )}
-    </span>
-  );
-}
+const INFINITE_DIFFICULTIES: { id: TierId; name: string; description: string }[] = [
+  { id: 'warmup', name: 'Warm-up', description: 'A gentler introduction.' },
+  { id: 'standard', name: 'Standard', description: 'A balanced daily-style puzzle.' },
+  { id: 'tricky', name: 'Tricky', description: 'More planning and tighter routes.' },
+  { id: 'hard', name: 'Hard', description: 'A demanding route with fewer easy moves.' },
+  { id: 'expert', name: 'Expert', description: 'Complex combinations and precise timing.' },
+  { id: 'anomaly', name: 'Anomaly', description: 'Three mutations at once.' }
+];
 
-/** Offline only: load a scratch board with any mix of mutations. */
-function BenchPicker({ current }: { current: MutationId[] }) {
-  const [picked, setPicked] = useState<MutationId[]>(current);
-  const toggle = (m: MutationId): void =>
-    setPicked((p) => (p.includes(m) ? p.filter((x) => x !== m) : p.length >= 3 ? p : [...p, m]));
-  const go = (q: string): void => {
-    window.location.search = q;
-  };
+function InfinitePicker({ onStart, disabled }: { onStart: (tier: TierId) => void; disabled: boolean }) {
+  const [selected, setSelected] = useState<TierId>('standard');
+  const chosen = INFINITE_DIFFICULTIES.find((d) => d.id === selected) ?? INFINITE_DIFFICULTIES[1]!;
+
   return (
-    <section className="bench">
-      <h3>Test bench</h3>
-      <p className="muted small">Pick up to three mutations for a scratch board. Nothing you do there is saved.</p>
-      <ul className="catalogue">
-        {ALL_MUTATIONS.map((m) => (
-          <li key={m}>
-            <button type="button" onClick={() => toggle(m)} aria-pressed={picked.includes(m)}>
-              <i style={{ background: MUTATIONS[m].ink }} />
-              {MUTATIONS[m].name}
-            </button>
-          </li>
+    <div className="infinite-picker">
+      <p className="muted">Choose a difficulty. Each plate is generated randomly and uses the same difficulty targets as the daily puzzles.</p>
+      <div className="infinite-options" role="group" aria-label="Infinite Mode difficulty">
+        {INFINITE_DIFFICULTIES.map((difficulty) => (
+          <button
+            key={difficulty.id}
+            type="button"
+            className={selected === difficulty.id ? 'infinite-option selected' : 'infinite-option'}
+            aria-pressed={selected === difficulty.id}
+            onClick={() => setSelected(difficulty.id)}
+          >
+            <span className="infinite-option-name">{difficulty.name}</span>
+            <span className="infinite-option-description">{difficulty.description}</span>
+          </button>
         ))}
-      </ul>
-      <div className="result-actions">
-        <button type="button" className="btn" disabled={picked.length === 0} onClick={() => go(`?muts=${picked.join(',')}`)}>
-          Load scratch board
-        </button>
-        <button type="button" className="btn ghost" onClick={() => go('')}>
-          Back to today
-        </button>
       </div>
-    </section>
+      <button type="button" className="btn" block={false} disabled={disabled} onClick={() => onStart(selected)}>
+        Generate {chosen.name} puzzle
+      </button>
+    </div>
   );
 }
 
