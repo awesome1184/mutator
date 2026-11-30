@@ -135,7 +135,7 @@ test('frozen v8 Rotor puzzles keep their original rules and existing scores', as
   assert.equal(alice.puzzle.solution, 'RRRRRR');
   assert.equal(alice.result?.route, 'RRRRRR');
   assert.equal(alice.day.solvers, 1);
-  assert.equal(await kv.get('puzzle:v' + RULES_VERSION + ':' + date), null);
+  assert.equal(await kv.get('puzzle:v' + RULES_VERSION + ':' + date), undefined);
 
   const bob = await getState(envFor(kv, 'bob', date), date);
   assert.equal(bob.puzzle.v, 8);
@@ -155,7 +155,7 @@ test('frozen v9 puzzles are served without regenerating under v10 rules', async 
   const loaded = await loadPuzzle(envFor(kv, null, date), date);
   assert.equal(loaded.v, 9);
   assert.ok(loaded.mutations.includes('PURSUER'));
-  assert.equal(await kv.get('puzzle:v' + RULES_VERSION + ':' + date), null);
+  assert.equal(await kv.get('puzzle:v' + RULES_VERSION + ':' + date), undefined);
 });
 
 test('missing frozen puzzle caches never reattach old scores to a regenerated board', async () => {
