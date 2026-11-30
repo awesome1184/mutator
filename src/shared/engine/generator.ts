@@ -1495,6 +1495,36 @@ const INFINITE_WEEKDAY: Record<TierId, number> = {
   expert: 6,
   anomaly: 0
 };
+/**
+ * Select a seeded-random, tier-sized mutation set for Infinite Mode.
+ * Daily puzzles use a fixed roster rotation; Infinite Mode deliberately does not.
+ * Host-dependent mutations are only eligible after one of their hosts is chosen.
+ */
+export function randomInfiniteMutations(slots: Tier['slots'], seed: string): MutationId[] {
+  const rng = new SeededRng(`${seed}:mutation-set`);
+  const selected: MutationId[] = [];
+
+  while (selected.length < slots) {
+    const candidates = ALL_MUTATIONS.filter((mutation) => {
+      if (selected.includes(mutation)) return false;
+      const meta = MUTATIONS[mutation];
+      if (meta.hosts && !selected.some((host) => meta.hosts?.includes(host))) return false;
+      if (slots === 1 && meta.pool === 'mild') return false;
+      if (meta.pool === 'mild' && selected.some((chosen) => MUTATIONS[chosen].pool === 'mild')) return false;
+      return !selected.some(
+        (chosen) => meta.clashes?.includes(chosen) || MUTATIONS[chosen].clashes?.includes(mutation)
+      );
+    });
+
+    if (candidates.length === 0) {
+      throw new Error(`Could not select ${slots} compatible Infinite Mode mutations from seed ${seed}`);
+    }
+    selected.push(rng.pick(candidates));
+  }
+
+  return selected;
+}
+
 export function generateInfinitePuzzle(
   tier: TierId,
   sequence: number,
@@ -1508,8 +1538,9 @@ export function generateInfinitePuzzle(
   const dateKey = addDays(today, weekdayOffset + week * 7);
   const seed = `mutator:infinite:${tier}:${dateKey}:${randomSeed}`;
   const plan = dayPlan(dateKey);
-  const pick = new SeededRng(`${seed}:mutation`).pick(plan.candidates);
-  const puzzle = generatePuzzle(dateKey, onProgress ? { pick, seed, onProgress } : { pick, seed });
+  const mutations = randomInfiniteMutations(plan.tier.slots, seed);
+  const options = onProgress ? { mutations, seed, onProgress } : { mutations, seed };
+  const puzzle = generatePuzzle(dateKey, options);
   // Infinite Mode does not use the daily community ballot.
   puzzle.communityPick = null;
   return puzzle;
