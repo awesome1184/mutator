@@ -453,7 +453,7 @@ test('mud stops you and holds you for one move, even against gravity', () => {
   assert.equal(r.states[3]?.pos, at(2, 2));
 });
 
-test('mutation pools: never two mild mutations, and Mondays are never mild', async () => {
+test('mutation pools: never two mild mutations, and Monday uses its warm-up pool', async () => {
   const { dayPlan, isMild, mutationsFor } = await import('../src/shared/engine/schedule.ts');
   let d = '2026-12-01';
   for (let i = 0; i < 400; i++) {
@@ -461,7 +461,12 @@ test('mutation pools: never two mild mutations, and Mondays are never mild', asy
     for (const pick of plan.candidates) {
       const { mutations } = mutationsFor(plan, pick);
       assert.ok(mutations.filter(isMild).length <= 1, `${d}: ${mutations.join('+')}`);
-      if (plan.tier.slots === 1) assert.ok(!isMild(mutations[0]!), `${d} Monday ${mutations[0]}`);
+      if (plan.weekday === 1) {
+        assert.ok(plan.primary, `${d} Monday needs a fixed warm-up mutation`);
+        assert.ok(!isMild(plan.primary), `${d} Monday primary must be core`);
+        assert.ok(plan.candidates.every((m) => !isMild(m)), `${d} Monday vote should use the warm-up pool`);
+        assert.equal(mutations.length, 2, `${d} Monday should combine two mutations`);
+      }
     }
     d = addDays(d, 1);
   }
