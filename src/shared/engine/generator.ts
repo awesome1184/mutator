@@ -1476,7 +1476,10 @@ export function generateInfinitePuzzle(tier: TierId, sequence: number): Puzzle {
   const weekdayOffset = (targetWeekday - weekdayOf(today) + 7) % 7;
   const week = Math.max(1, Math.floor(sequence));
   const dateKey = addDays(today, weekdayOffset + week * 7);
-  const seed = `mutator:infinite:${tier}:${dateKey}:${Date.now()}:${++infiniteSeedCounter}:${Math.random().toString(36).slice(2)}`;
+  const entropy = typeof crypto !== 'undefined' && crypto.getRandomValues
+    ? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+    : `${Date.now()}:${++infiniteSeedCounter}`;
+  const seed = `mutator:infinite:${tier}:${dateKey}:${entropy}`;
   const plan = dayPlan(dateKey);
   const pick = new SeededRng(`${seed}:mutation`).pick(plan.candidates);
   const puzzle = generatePuzzle(dateKey, { pick, seed });
