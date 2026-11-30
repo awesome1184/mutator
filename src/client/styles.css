@@ -297,6 +297,14 @@ ol {
   background: rgba(255, 255, 255, 0.1);
 }
 
+.rotor {
+  fill: none;
+  stroke: #159a91;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .test-btn.quiet {
   border-color: transparent;
   color: var(--on-bench-soft);

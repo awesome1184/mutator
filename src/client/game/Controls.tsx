@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { rotateDir } from '../../shared/engine/grid.ts';
 import type { Preview } from '../../shared/engine/forecast.ts';
 import type { Action, Dir, GameState } from '../../shared/engine/types.ts';
 import { isOverclock, isPhaseShift, type World } from '../../shared/engine/world.ts';
@@ -25,12 +26,14 @@ function towable(s: GameState): boolean {
 const NAMES: Record<Action, string> = { U: 'Up', R: 'Right', D: 'Down', L: 'Left', W: 'Hold' };
 
 export function Controls({ world, state, previews, canUndo, disabled, onAction, onUndo, onRestart, onFocus }: Props) {
+  const rot = world.has.ROTORS === true ? state.pendingRot : 0;
   const surge = world.has.OVERCLOCK === true && isOverclock(state.turn);
   const ghost = world.has.PHASE_SHIFT === true && isPhaseShift(state.turn);
 
   const pad = (a: Dir): ReactElement => {
+    const actual = rot ? rotateDir(a, rot) : a;
     const p = previews.find((x) => x.action === a);
-    const double = surge || (world.has.INERTIA === true && state.inertia === a);
+    const double = surge || (world.has.INERTIA === true && state.inertia === actual);
     return (
       <button
         type="button"
@@ -41,9 +44,9 @@ export function Controls({ world, state, previews, canUndo, disabled, onAction, 
         onPointerLeave={() => onFocus(null)}
         onFocus={() => onFocus(a)}
         onBlur={() => onFocus(null)}
-        aria-label={`${NAMES[a]}${p && !p.ok ? ', blocked' : ''}`}
+        aria-label={`${NAMES[a]}${rot ? `, turns ${NAMES[actual].toLowerCase()}` : ''}${p && !p.ok ? ', blocked' : ''}`}
       >
-        <Arrow dir={a} size={26} weight={2.8} />
+        <Arrow dir={actual} size={26} weight={2.8} />
         {double && <span className="pad-badge">×2</span>}
       </button>
     );
@@ -52,6 +55,7 @@ export function Controls({ world, state, previews, canUndo, disabled, onAction, 
   return (
     <div className="controls">
       <div className="modifiers" aria-live="polite">
+        {rot !== 0 && <span className="mod">Rotor: your next move turns {rot > 0 ? 'clockwise' : 'anticlockwise'}</span>}
         {surge && <span className="mod">This move goes 2 tiles</span>}
         {ghost && <span className="mod">This move can pass through a wall</span>}
         {state.stuck && <span className="mod">Stuck in mud: this move only pulls you free</span>}
