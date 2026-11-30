@@ -21,8 +21,6 @@ export type Layer = {
   vent: Int8Array;
   /** -1 none, else phase layer. */
   phase: Int8Array;
-  /** 0 none, ±1 quarter turn. */
-  rotor: Int8Array;
   spring: Uint8Array;
   /** -1 none, else paint colour 0/1. */
   paintPad: Int8Array;
@@ -55,6 +53,7 @@ export type World = {
   tether: number;
   droneStart: number;
   echoStart: number;
+  pursuerStart: number;
   crateStart: number[];
   /** Exit positions in the order the exit visits them (just the exit without Hatches). */
   hatches: number[];
@@ -85,7 +84,6 @@ function emptyLayer(): Layer {
     oneway: new Int8Array(CELLS).fill(-1),
     vent: new Int8Array(CELLS).fill(-1),
     phase: new Int8Array(CELLS).fill(-1),
-    rotor: new Int8Array(CELLS),
     spring: new Uint8Array(CELLS),
     paintPad: new Int8Array(CELLS).fill(-1),
     paintGate: new Int8Array(CELLS).fill(-1),
@@ -106,7 +104,6 @@ function cloneLayer(l: Layer): Layer {
     oneway: l.oneway.slice(),
     vent: l.vent.slice(),
     phase: l.phase.slice(),
-    rotor: l.rotor.slice(),
     spring: l.spring.slice(),
     paintPad: l.paintPad.slice(),
     paintGate: l.paintGate.slice(),
@@ -138,7 +135,6 @@ function spinLayer(l: Layer, hub: number): void {
   moveArr(l.oneway, rotateDirVal);
   moveArr(l.vent, rotateDirVal);
   moveArr(l.phase);
-  moveArr(l.rotor);
   moveArr(l.spring);
   moveArr(l.paintPad);
   moveArr(l.paintGate);
@@ -169,7 +165,6 @@ export function compileWorld(puzzle: Puzzle): World {
   if (on('ONE_WAY_GATES')) for (const t of puzzle.oneWays) base.oneway[toIdx(t)] = dirIndex(t.dir);
   if (on('VENTILATION')) for (const t of puzzle.vents) base.vent[toIdx(t)] = dirIndex(t.dir);
   if (on('PHASE_LAYERS')) for (const t of puzzle.phaseTiles) base.phase[toIdx(t)] = t.layer;
-  if (on('ROTORS')) for (const t of puzzle.rotors) base.rotor[toIdx(t)] = t.rot;
   if (on('SPRINGS')) for (const t of puzzle.springs ?? []) base.spring[toIdx(t)] = 1;
   if (on('PAINT')) {
     for (const t of puzzle.paintPads ?? []) base.paintPad[toIdx(t)] = t.color;
@@ -193,6 +188,8 @@ export function compileWorld(puzzle: Puzzle): World {
     (puzzle.locks ?? []).forEach((t, k) => (lockAt[toIdx(t)] = k));
   }
 
+  const pursuerStart = on('PURSUER') && puzzle.pursuerStart ? toIdx(puzzle.pursuerStart) : -1;
+
   // Feature tiles never crumble and are never blighted.
   for (let i = 0; i < CELLS; i++) {
     if (
@@ -206,7 +203,6 @@ export function compileWorld(puzzle: Puzzle): World {
       base.oneway[i]! >= 0 ||
       base.vent[i]! >= 0 ||
       base.phase[i]! >= 0 ||
-      base.rotor[i] ||
       base.spring[i] ||
       base.paintPad[i]! >= 0 ||
       base.paintGate[i]! >= 0 ||
@@ -215,6 +211,7 @@ export function compileWorld(puzzle: Puzzle): World {
       lockAt[i]! >= 0 ||
       chasm[i] ||
       chargerAt[i] ||
+      pursuerStart === i ||
       isHatch[i]
     ) {
       base.special[i] = 1;
@@ -302,6 +299,7 @@ export function compileWorld(puzzle: Puzzle): World {
     chargeMax: on('LOW_CHARGE') ? Math.max(1, Math.min(15, puzzle.charge ?? 6)) : 0,
     emitters,
     echoStart: on('ECHO') && puzzle.echoStart ? toIdx(puzzle.echoStart) : -1,
+    pursuerStart,
     blightStart: on('INFECTION') ? puzzle.blight.map(toIdx) : [],
     blightOrder: puzzle.blightOrder.length === 4 ? puzzle.blightOrder : ['U', 'R', 'D', 'L'],
     timed
