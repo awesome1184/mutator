@@ -20,7 +20,7 @@ export type Run = {
 
 type Saved = { route: string; rewinds: number };
 
-const keyFor = (p: Puzzle, practice: boolean): string => `mutator-run:${p.dateKey}:${p.v}${practice ? ':practice' : ''}`;
+const keyFor = (p: Puzzle, practice: boolean): string => `mutator-run:${p.dateKey}:${p.v}:${p.seed}${practice ? ':practice' : ''}`;
 
 function restore(world: World, p: Puzzle, practice: boolean): Run {
   const saved = load<Saved | null>(keyFor(p, practice), null);
@@ -41,7 +41,7 @@ export function useGame(puzzle: Puzzle, practice: boolean, onSolved: (route: str
   runRef.current = run;
 
   // Reset when the puzzle or mode changes.
-  const ident = `${puzzle.dateKey}:${practice}`;
+  const ident = `${puzzle.dateKey}:${puzzle.seed}:${practice}`;
   const identRef = useRef(ident);
   if (identRef.current !== ident) {
     identRef.current = ident;
