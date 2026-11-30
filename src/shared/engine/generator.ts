@@ -1021,7 +1021,6 @@ const MOVABLE = [
   'oneWays',
   'vents',
   'phaseTiles',
-  'rotors',
   'crates',
   'springs',
   'paintPads',
@@ -1051,6 +1050,7 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
   p.cells.forEach(mark);
   mark(p.droneStart);
   mark(p.echoStart);
+  mark(p.pursuerStart);
   for (const k of MOVABLE) for (const t of p[k] ?? []) mark(t);
   for (const m of p.magnets) fixed[toIdx(m)] = 1;
   for (const h of p.turntables) {
@@ -1074,7 +1074,7 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
   const to = (): Coord => toCoord(spot());
 
   const lists = MOVABLE.filter((k) => (p[k] ?? []).length > 0);
-  const aimed = (['conveyors', 'oneWays', 'vents', 'reflectors', 'rotors'] as const).filter((k) => p[k].length > 0);
+  const aimed = (['conveyors', 'oneWays', 'vents', 'reflectors'] as const).filter((k) => p[k].length > 0);
   const op = rng.int(0, 6);
   if (op === 0) {
     setGrid(spot(), '#');
@@ -1089,7 +1089,7 @@ function perturb(src: Puzzle, rng: SeededRng, path: readonly number[]): Puzzle |
     list[k] = { ...(list[k] as Coord), ...to() };
   } else if (op === 3 && aimed.length > 0) {
     const key = rng.pick(aimed);
-    if (key === 'reflectors' || key === 'rotors') {
+    if (key === 'reflectors') {
       const t = rng.pick(p[key]);
       t.rot = t.rot === 1 ? -1 : 1;
     } else {
