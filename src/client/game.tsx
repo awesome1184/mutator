@@ -377,7 +377,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         </div>
         <nav className="top-nav" aria-label="Menu">
           <button type="button" onClick={() => setSheet('rules')}>
-            <span className="wide-only">How to play</span>
+            <span className="wide-only">Tutorial</span>
             <span className="narrow-only">Rules</span>
           </button>
           <button type="button" onClick={() => setSheet('ranks')}>
@@ -435,10 +435,9 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
                 Close
               </button>
             </div>
-            <p>{MUTATIONS[expandedMutation].rule}</p>
-            <p className="mutation-detail-tip">{MUTATIONS[expandedMutation].tip}</p>
+            <p>{MUTATIONS[expandedMutation].short}</p>
             <button type="button" className="link-btn" onClick={() => setSheet('rules')}>
-              All rules and interactions
+              Tutorial and advanced tips
             </button>
           </aside>
         )}
@@ -519,8 +518,8 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
       </section>
 
       {sheet === 'rules' && (
-        <Sheet title="How to play" onClose={() => setSheet(null)} wide>
-          <Rules puzzle={puzzle} seen={data.me?.seen ?? []} />
+        <Sheet title="Tutorial & rules" onClose={() => setSheet(null)} wide>
+          <Rules puzzle={puzzle} seen={data.me?.seen ?? []} onClose={() => setSheet(null)} />
         </Sheet>
       )}
       {sheet === 'ranks' && (
