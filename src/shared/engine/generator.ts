@@ -1496,33 +1496,18 @@ const INFINITE_WEEKDAY: Record<TierId, number> = {
   anomaly: 0
 };
 /**
- * Select a seeded-random, tier-sized mutation set for Infinite Mode.
- * Daily puzzles use a fixed roster rotation; Infinite Mode deliberately does not.
- * Host-dependent mutations are only eligible after one of their hosts is chosen.
+ * Select a seeded-random mutation set from the existing schedule's valid
+ * combinations. Sampling another date with the same weekday preserves the
+ * tier's mutation count and all schedule compatibility rules, without making
+ * Infinite Mode follow the fixed mutation rotation for its displayed number.
  */
-export function randomInfiniteMutations(slots: Tier['slots'], seed: string): MutationId[] {
+export function randomInfiniteMutations(plan: DayPlan, seed: string): MutationId[] {
   const rng = new SeededRng(`${seed}:mutation-set`);
-  const selected: MutationId[] = [];
-
-  while (selected.length < slots) {
-    const candidates = ALL_MUTATIONS.filter((mutation) => {
-      if (selected.includes(mutation)) return false;
-      const meta = MUTATIONS[mutation];
-      if (meta.hosts && !selected.some((host) => meta.hosts?.includes(host))) return false;
-      if (slots === 1 && meta.pool === 'mild') return false;
-      if (meta.pool === 'mild' && selected.some((chosen) => MUTATIONS[chosen].pool === 'mild')) return false;
-      return !selected.some(
-        (chosen) => meta.clashes?.includes(chosen) || MUTATIONS[chosen].clashes?.includes(mutation)
-      );
-    });
-
-    if (candidates.length === 0) {
-      throw new Error(`Could not select ${slots} compatible Infinite Mode mutations from seed ${seed}`);
-    }
-    selected.push(rng.pick(candidates));
-  }
-
-  return selected;
+  // A long same-weekday window samples the full rotating roster and candidate pool.
+  const sampleDate = addDays(plan.dateKey, rng.int(0, 520) * 7);
+  const samplePlan = dayPlan(sampleDate);
+  const pick = rng.pick(samplePlan.candidates);
+  return mutationsFor(samplePlan, pick).mutations;
 }
 
 export function generateInfinitePuzzle(
@@ -1538,7 +1523,7 @@ export function generateInfinitePuzzle(
   const dateKey = addDays(today, weekdayOffset + week * 7);
   const seed = `mutator:infinite:${tier}:${dateKey}:${randomSeed}`;
   const plan = dayPlan(dateKey);
-  const mutations = randomInfiniteMutations(plan.tier.slots, seed);
+  const mutations = randomInfiniteMutations(plan, seed);
   const options = onProgress ? { mutations, seed, onProgress } : { mutations, seed };
   const puzzle = generatePuzzle(dateKey, options);
   // Infinite Mode does not use the daily community ballot.
