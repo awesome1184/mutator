@@ -407,12 +407,25 @@ export function buildBoard(
   };
   const farSide = (i: number): boolean => startSide === 0 || b.sideOf(i) === -startSide;
   const nearSide = (i: number): boolean => startSide === 0 || b.sideOf(i) === startSide;
-  // A modest chance of an extra objective detour on early-week boards.
+  // Pockets are a modest detour on other early-week boards. Mondays always
+  // receive one deliberate objective detour because they have only one rule.
   const pocketOdds = tier.id === 'warmup' ? 0.3 : tier.id === 'standard' ? 0.35 : 0.65;
   // The pocket goes round the exit, or round a cell on the far side.
   const pocketTarget = (): number => (rng.next() < 0.5 ? exit : [cellA, cellB].find((c) => farSide(c)) ?? exit);
 
-  // Every free gap in the divider gets a barrier or a lock, so the far side
+  if (tier.id === 'warmup' && !has('PAINT') && !has('KEYS') && !has('WRAPAROUND')) {
+    const targets = rng.shuffle([...new Set([pocketTarget(), exit, cellA, cellB])]);
+    let pocketed = false;
+    for (const target of targets) {
+      if (pocket(target) >= 0) {
+        pocketed = true;
+        break;
+      }
+    }
+    if (!pocketed) return null;
+  }
+
+  // Every free gap in the divider
   // has to be earned. Gaps are shared out when both mutations are active.
   const freeGaps = b.gaps.filter((g) => !b.occ[g]);
   const paintGaps = has('PAINT') ? (has('KEYS') ? freeGaps.filter((_, k) => k % 2 === 0) : freeGaps) : [];

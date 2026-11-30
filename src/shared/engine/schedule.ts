@@ -2,9 +2,9 @@
 //
 // - Every day has one "community slot". Players vote between three
 //   candidates the day before; the winner is spliced into the next puzzle.
-// - Every day has a fixed rotating primary. Monday uses a smaller pool of
-//   foundational mechanics; Tuesday to Sunday rotate through the full roster.
-// - Monday is a lighter two-mutation warm-up; Sunday adds a third mutation.
+// - Tuesday to Sunday also have a fixed "primary" mutation that cycles through
+//   the whole roster so every mutation shows up regularly.
+// - Monday is a single-mutation warm-up; Sunday adds a third mutation.
 
 import { addDays, challengeNumber, weekdayOf } from './date.ts';
 import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
@@ -25,7 +25,7 @@ export type Tier = {
 };
 
 export const TIERS: Record<number, Tier> = {
-  1: { id: 'warmup', label: 'Warm-up', slots: 2, par: [7, 12], walls: [4, 7], difficulty: 4, maxDifficulty: 12 },
+  1: { id: 'warmup', label: 'Warm-up', slots: 1, par: [6, 14], walls: [4, 7], difficulty: 3, maxDifficulty: 12 },
   2: { id: 'standard', label: 'Standard', slots: 2, par: [8, 13], walls: [2, 5], difficulty: 5, maxDifficulty: 14 },
   3: { id: 'tricky', label: 'Tricky', slots: 2, par: [9, 15], walls: [3, 6], difficulty: 7 },
   4: { id: 'tricky', label: 'Tricky', slots: 2, par: [10, 16], walls: [3, 6], difficulty: 8 },
@@ -37,21 +37,6 @@ export const TIERS: Record<number, Tier> = {
 /** Catalysts (mutations with hosts) only matter next to a host, so they are never a primary. */
 const isCatalyst = (m: MutationId): boolean => (MUTATIONS[m].hosts?.length ?? 0) > 0;
 const PRIMARY_POOL: readonly MutationId[] = ALL_MUTATIONS.filter((m) => !isCatalyst(m));
-
-// Monday deliberately pairs two more approachable mechanics. The full roster
-// still rotates Tuesday–Sunday, where advanced combinations have more room.
-const WARMUP_POOL: readonly MutationId[] = ([
-  'CONVEYOR',
-  'PORTALS',
-  'CRYO_SLICK',
-  'MAGNETISM',
-  'REFLECTORS',
-  'VENTILATION',
-  'INERTIA',
-  'SPRINGS',
-  'CRATES',
-  'MUD'
-] as MutationId[]).filter((m) => MUTATIONS[m].pool === 'core');
 
 export function isMild(m: MutationId): boolean {
   return MUTATIONS[m].pool === 'mild';
@@ -70,14 +55,6 @@ function rosterAt(dayIndex: number, offset = 0): MutationId {
   const k = dayIndex + offset;
   const cycle = Math.floor(k / n);
   return cycleOrder(cycle)[((k % n) + n) % n] as MutationId;
-}
-
-function warmupRosterAt(dayIndex: number, offset = 0): MutationId {
-  const n = WARMUP_POOL.length;
-  const k = dayIndex + offset;
-  const cycle = Math.floor(k / n);
-  const order = new SeededRng(`mutator:warmup-cycle:${cycle}`).shuffle(WARMUP_POOL);
-  return order[((k % n) + n) % n] as MutationId;
 }
 
 export type DayPlan = {
@@ -103,7 +80,7 @@ export function dayPlan(dateKey: string): DayPlan {
   let primary: MutationId | null = null;
   let tertiary: MutationId | null = null;
   if (tier.slots >= 2) {
-    primary = tier.id === 'warmup' ? warmupRosterAt(dayIndex) : rosterAt(dayIndex);
+    primary = rosterAt(dayIndex);
     fixed.push(primary);
   }
   if (tier.slots === 3) {
@@ -121,16 +98,14 @@ export function dayPlan(dateKey: string): DayPlan {
 
   // Keep neighbouring days fresh: avoid yesterday's and tomorrow's primaries.
   const avoid = new Set<MutationId>(fixed);
-  const neighbourRoster = tier.id === 'warmup' ? warmupRosterAt : rosterAt;
-  avoid.add(neighbourRoster(dayIndex - 1));
-  avoid.add(neighbourRoster(dayIndex + 1));
+  avoid.add(rosterAt(dayIndex - 1));
+  avoid.add(rosterAt(dayIndex + 1));
 
   const hostPresent = (c: MutationId): boolean => fixed.some((m) => MUTATIONS[c].hosts?.includes(m));
   const clash = (m: MutationId): boolean => fixed.some((f) => clashes(f, m));
   // Hidden pools: at most one mild mutation per puzzle.
   const mildTaken = tier.slots === 1 || fixed.some(isMild);
-  const candidateSource = tier.id === 'warmup' ? WARMUP_POOL : ALL_MUTATIONS;
-  const pool = candidateSource.filter(
+  const pool = ALL_MUTATIONS.filter(
     (m) =>
       !avoid.has(m) &&
       !clash(m) &&
@@ -145,10 +120,10 @@ export function dayPlan(dateKey: string): DayPlan {
     const rostered = rosterAt(dayIndex);
     if (!isMild(rostered)) candidates = [rostered, ...candidates.filter((m) => m !== rostered)].slice(0, 3);
   }
-  // Keep Ventilation available as a Monday vote option when it can coexist
-  // with the fixed primary. It is a useful introduction to turn timing.
-  if (tier.id === 'warmup' && !fixed.includes('VENTILATION') && !clash('VENTILATION')) {
-    candidates = ['VENTILATION' as MutationId, ...candidates.filter((m) => m !== 'VENTILATION')].slice(0, 3);
+  // Keep Ventilation available on single-mutation warm-ups as an introduction
+  // to timing, without adding a second mutation to the puzzle.
+  if (tier.slots === 1 && !candidates.includes('VENTILATION') && !clash('VENTILATION')) {
+    candidates = ['VENTILATION' as MutationId, ...candidates].slice(0, 3);
   }
 
   return { dateKey, number, weekday, tier, primary, tertiary, candidates };

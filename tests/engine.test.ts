@@ -52,19 +52,33 @@ test('the same date always produces the same puzzle and reports every Par ablati
   }
 });
 
-test('Monday warm-up combines two rules and meets its difficulty floor', () => {
+test('Monday warm-up Vents puzzle includes an objective detour and meets its difficulty floor', () => {
   const date = '2026-12-14';
   const plan = dayPlan(date);
-  const pick = plan.candidates.includes('VENTILATION') ? 'VENTILATION' : plan.candidates[0]!;
-  const report = generateWithReport(date, { pick });
+  assert.equal(plan.tier.slots, 1);
+  assert.ok(plan.candidates.includes('VENTILATION'), 'Vents should be available on Monday');
+  const report = generateWithReport(date, { pick: 'VENTILATION' });
   assert.equal(report.puzzle.dateKey, date);
-  assert.equal(report.puzzle.mutations.length, 2, report.puzzle.mutations.join('+'));
-  assert.equal(report.puzzle.communityPick, pick);
+  assert.equal(report.puzzle.mutations.length, 1, report.puzzle.mutations.join('+'));
+  assert.equal(report.puzzle.communityPick, 'VENTILATION');
   assert.equal(report.relevant, true, JSON.stringify(report.diagnostics ?? null));
   assert.equal(report.hard, true, `difficulty ${report.difficulty}; ${JSON.stringify(report.diagnostics ?? null)}`);
   assert.ok(report.difficulty >= plan.tier.difficulty);
   assert.ok(report.puzzle.par >= plan.tier.par[0]);
   assert.ok(report.puzzle.par <= plan.tier.par[1]);
+
+  const targets = [...report.puzzle.cells, report.puzzle.exit];
+  const hasSingleEntrancePocket = targets.some((target) => {
+    const at = target.r * 7 + target.c;
+    const openNeighbours = [
+      target.r > 0 ? at - 7 : -1,
+      target.c < 6 ? at + 1 : -1,
+      target.r < 6 ? at + 7 : -1,
+      target.c > 0 ? at - 1 : -1
+    ].filter((i) => i >= 0 && report.puzzle.grid[Math.floor(i / 7)]?.[i % 7] !== '#');
+    return openNeighbours.length === 1;
+  });
+  assert.equal(hasSingleEntrancePocket, true, 'one objective should require a deliberate single-entry detour');
 });
 
 test('the community pick changes the puzzle deterministically', () => {
@@ -453,7 +467,7 @@ test('mud stops you and holds you for one move, even against gravity', () => {
   assert.equal(r.states[3]?.pos, at(2, 2));
 });
 
-test('mutation pools: never two mild mutations, and Monday uses its warm-up pool', async () => {
+test('mutation pools: never two mild mutations, and single-slot warm-ups avoid mild mutations', async () => {
   const { dayPlan, isMild, mutationsFor } = await import('../src/shared/engine/schedule.ts');
   let d = '2026-12-01';
   for (let i = 0; i < 400; i++) {
@@ -461,11 +475,9 @@ test('mutation pools: never two mild mutations, and Monday uses its warm-up pool
     for (const pick of plan.candidates) {
       const { mutations } = mutationsFor(plan, pick);
       assert.ok(mutations.filter(isMild).length <= 1, `${d}: ${mutations.join('+')}`);
-      if (plan.weekday === 1) {
-        assert.ok(plan.primary, `${d} Monday needs a fixed warm-up mutation`);
-        assert.ok(!isMild(plan.primary), `${d} Monday primary must be core`);
-        assert.ok(plan.candidates.every((m) => !isMild(m)), `${d} Monday vote should use the warm-up pool`);
-        assert.equal(mutations.length, 2, `${d} Monday should combine two mutations`);
+      if (plan.tier.slots === 1) {
+        assert.equal(mutations.length, 1, `${d} Monday stays single-mutation`);
+        assert.ok(!isMild(mutations[0]!), `${d} Monday should not use a mild mutation`);
       }
     }
     d = addDays(d, 1);
