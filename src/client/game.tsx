@@ -579,7 +579,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
 
       {sheet === 'rules' && (
         <Sheet title="Tutorial & rules" onClose={() => setSheet(null)} wide>
-          <Rules puzzle={puzzle} seen={data.me?.seen ?? []} onClose={() => setSheet(null)} />
+          <Rules puzzle={puzzle} seen={data.me?.seen ?? []} onClose={() => setSheet(null)} ranked={!infinite} />
         </Sheet>
       )}
       {sheet === 'infinite' && (
