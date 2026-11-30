@@ -361,7 +361,7 @@ ol {
   gap: 7px;
   padding: 6px 17px 6px 13px;
   color: var(--on-mut);
-  background-color: var(--mut);
+  background-color: var(--mut-label, var(--mut));
   /* Fine fibre of paper labelling tape. */
   background-image: repeating-linear-gradient(97deg, rgba(255, 255, 255, 0.06) 0 1px, transparent 1px 5px);
   transform: rotate(var(--tilt));

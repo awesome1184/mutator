@@ -210,18 +210,52 @@ type ResultProps = {
 };
 
 
-function downloadResultCard(svg: SVGSVGElement | null, number: number): void {
-  if (!svg) return;
-  const source = new XMLSerializer().serializeToString(svg);
-  const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `mutator-${padNumber(number)}-result.svg`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
+function downloadResultCard(svg: SVGSVGElement | null, number: number): void {
+  if (!svg) return;
+  const source = new XMLSerializer().serializeToString(svg);
+  const svgBlob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+  const svgUrl = URL.createObjectURL(svgBlob);
+  const baseName = `mutator-${padNumber(number)}-result`;
+
+  const saveFallback = (): void => {
+    downloadBlob(svgBlob, `${baseName}.svg`);
+    URL.revokeObjectURL(svgUrl);
+  };
+
+  const image = new Image();
+  image.onload = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200;
+    canvas.height = 630;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      saveFallback();
+      return;
+    }
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    try {
+      canvas.toBlob((png) => {
+        if (png) downloadBlob(png, `${baseName}.png`);
+        else downloadBlob(svgBlob, `${baseName}.svg`);
+        URL.revokeObjectURL(svgUrl);
+      }, 'image/png');
+    } catch {
+      saveFallback();
+    }
+  };
+  image.onerror = saveFallback;
+  image.src = svgUrl;
 }
 
 export function ResultPanel(p: ResultProps) {
@@ -234,6 +268,8 @@ export function ResultPanel(p: ResultProps) {
         <svg
           ref={cardRef}
           className="result-card-art"
+          width="1200"
+          height="630"
           viewBox="0 0 1200 630"
           role="img"
           aria-label={`MUTATOR puzzle ${p.puzzle.number}: ${r.moves} moves, par ${r.par}, ${r.stars} stars.`}
