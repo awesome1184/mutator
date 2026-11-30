@@ -1130,6 +1130,15 @@ button.tape:hover .tape-strip {
   opacity: 0;
 }
 
+.tutorial-exit-open.is-visible {
+  opacity: 1;
+}
+
+.tutorial-exit-lock.is-hidden,
+.tutorial-cell.collected {
+  opacity: 0;
+}
+
 .tutorial-courier-ring {
   fill: #fff;
   stroke: var(--courier-edge);
