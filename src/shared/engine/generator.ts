@@ -1321,19 +1321,24 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
   // board: leave the flooded starting edge, cross the magnetic choke point,
   // then herd the two moving cells on the far side.
   if (has('SKITTISH_CELLS') && has('MAGNETISM') && has('FLOOD') && !has('PORTALS')) {
+    // Two winding branches meet beyond a central magnetic choke point.
+    // Flooding the left edge makes the first crossing a commitment; the
+    // skittish targets can flee along their branch instead of being pinned.
+    p.grid = [
+      '###...#',
+      '##....#',
+      '##.##.#',
+      '...#...',
+      '##.##.#',
+      '##.....',
+      '###...#'
+    ];
     p.start = { r: 3, c: 0 };
     p.cells = [
       { r: 1, c: 5 },
       { r: 5, c: 5 }
     ];
     p.exit = { r: 3, c: 6 };
-    const openCell = (rowIndex: number, colIndex: number): void => {
-      const row = [...(p.grid[rowIndex] ?? '.......')];
-      row[colIndex] = '.';
-      p.grid[rowIndex] = row.join('');
-    };
-    openCell(1, 5);
-    openCell(5, 5);
   }
   if (has('ORBITAL_CELLS')) {
     if (has('MAGNETIC_CELLS')) {
