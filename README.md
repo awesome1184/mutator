@@ -184,15 +184,12 @@ npm run build:web        # standalone build to dist/web (used by GitHub Pages)
 ```
 
 For a single file you can open from disk with no server or internet, run
-`npm run build:offline`. It writes `dist/offline/mutator.html`. Its Past
-panel has a test bench for loading a scratch board with any mutations.
+`npm run build:offline`. It writes `dist/offline/mutator.html`.
 
 The standalone version runs the same game service in the browser on
-localStorage, so you can play without Reddit. It has a **Next day** button
-next to the date that moves its clock forward a day, so you can test the next
-puzzle, the vote result and streaks without waiting. The "days ahead, reset"
-button next to it goes back to the real date. Neither appears on Reddit. Add `?muts=GRAVITY,DECAY` to the
-URL to try any combination of mutations on a scratch board.
+localStorage, so you can play without Reddit. It includes the daily puzzle
+and Infinite Mode. Infinite Mode generates unranked puzzles locally and does
+not change daily scores, votes or streaks.
 
 ### On Reddit
 
