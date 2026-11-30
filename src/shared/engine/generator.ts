@@ -1939,24 +1939,46 @@ export function generateInfinitePuzzle(
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
   opts.onProgress?.({ phase: 'verifying' });
-  // Difficulty and mutation relevance are quality goals, not publication
-  // gates. A playable, engine-verified fallback must always be preferred over
-  // refusing to serve the day's puzzle.
-  if (hasVerifiedSolution(report.puzzle)) return report.puzzle;
+  // A solvable board is not automatically a good daily puzzle. Never publish
+  // an emergency board that failed the same difficulty and ablation gates as
+  // the normal generator.
+  if (report.relevant && report.hard && hasVerifiedSolution(report.puzzle)) {
+    return report.puzzle;
+  }
 
   opts.onProgress?.({ phase: 'solving' });
+  const plan = dayPlan(dateKey);
   const rescue = buildSafetyNetPuzzle(
     dateKey,
-    dayPlan(dateKey),
+    plan,
     report.puzzle.mutations,
     report.puzzle.communityPick,
-    `${report.puzzle.seed}:final-rescue`
+    report.puzzle.seed + ':final-rescue'
   );
   opts.onProgress?.({ phase: 'verifying' });
-  if (!hasVerifiedSolution(rescue)) {
-    throw new Error(`Safety-net solution verification failed for ${dateKey}`);
+  const rescueBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
+  const rescueQuality = evaluate(
+    rescue,
+    plan.tier,
+    rescueBudget,
+    null,
+    true,
+    300_000,
+    opts.onProgress
+  );
+  if (
+    !rescueQuality ||
+    !rescueQuality.relevant ||
+    !rescueQuality.hard ||
+    !rescueQuality.inRange ||
+    !hasVerifiedSolution(rescueQuality.puzzle)
+  ) {
+    throw new Error(
+      'No difficulty-qualified safety-net puzzle for ' + dateKey +
+      ' (' + rescue.mutations.join('+') + ')'
+    );
   }
-  return rescue;
+  return rescueQuality.puzzle;
 }
 
 export function generateWithReport(dateKey: string, opts: GenerateOptions = {}): GenerateReport {
@@ -2096,21 +2118,32 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   opts.onProgress?.({ phase: 'solving' });
   const safety = buildSafetyNetPuzzle(dateKey, plan, mutations, communityPick, seed);
   opts.onProgress?.({ phase: 'verifying' });
+  const safetyBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
+  const safetyScored = evaluate(
+    safety,
+    plan.tier,
+    safetyBudget,
+    null,
+    true,
+    300_000,
+    opts.onProgress
+  );
+  const safetyPuzzle = safetyScored?.puzzle ?? safety;
   return {
-    puzzle: safety,
-    relevant: false,
-    hard: false,
-    difficulty: 0,
-    mutationImpacts: [],
+    puzzle: safetyPuzzle,
+    relevant: safetyScored?.relevant ?? false,
+    hard: safetyScored?.hard ?? false,
+    difficulty: safetyScored?.difficulty ?? 0,
+    mutationImpacts: safetyScored?.mutationImpacts ?? [],
     fallback: true,
     attempts: attempt,
-    statesUsed: used + fallbackStatesUsed,
+    statesUsed: used + fallbackStatesUsed + FALLBACK_VERIFICATION_BUDGET - safetyBudget.left,
     diagnostics: {
-      fallbackPar: safety.par,
-      inRange: false,
-      mutations: [...safety.mutations],
-      mutationImpacts: [],
-      fallbackSolved: hasVerifiedSolution(safety),
+      fallbackPar: safetyPuzzle.par,
+      inRange: safetyScored?.inRange ?? false,
+      mutations: [...safetyPuzzle.mutations],
+      mutationImpacts: safetyScored?.mutationImpacts ?? [],
+      fallbackSolved: hasVerifiedSolution(safetyPuzzle),
       bestCandidate: bestChecked
         ? {
             par: bestChecked.puzzle.par,
