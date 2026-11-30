@@ -431,7 +431,10 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           </p>
         </div>
         <nav className="top-nav" aria-label="Menu">
-          <button type="button" onClick={() => setSheet('tutorial')}>How to play</button>
+          <button type="button" onClick={() => setSheet('tutorial')}>
+            <span className="wide-only">How to play</span>
+            <span className="narrow-only">Tutorial</span>
+          </button>
           {!infinite && (
             <>
               <button type="button" onClick={() => setSheet('ranks')}>Scores</button>
