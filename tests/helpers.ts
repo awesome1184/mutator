@@ -3,7 +3,7 @@ import type { Coord, MutationId, Puzzle } from '../src/shared/engine/types.ts';
 /** A hand-built puzzle on an open 7x7 board. */
 export function makePuzzle(over: Partial<Puzzle> & { mutations: MutationId[] }): Puzzle {
   const base: Omit<Puzzle, 'mutations'> = {
-    v: 5,
+    v: 9,
     dateKey: '2026-12-01',
     number: 335,
     weekday: 2,
@@ -34,7 +34,7 @@ export function makePuzzle(over: Partial<Puzzle> & { mutations: MutationId[] }):
     oneWays: [],
     vents: [],
     phaseTiles: [],
-    rotors: [],
+    pursuerStart: null,
     droneStart: null,
     echoStart: null,
     beam: null,
