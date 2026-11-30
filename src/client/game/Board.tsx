@@ -559,6 +559,65 @@ const pct = (i: number): CSSProperties =>
     '--y': `${rowOf(i) * 100}%`
   }) as CSSProperties;
 
+type PuckStep = { at: number; delay: number };
+type PuckTrack = { id: number; start: number; at: number; steps: PuckStep[] };
+
+/** Rebuild each puck's tile-by-tile path from the engine's movement events. */
+function buildPuckTracks(events: StepEvent[], finalCrates: number[]): PuckTrack[] {
+  const tracks: PuckTrack[] = [];
+  let movement = 0;
+  for (const event of events) {
+    if (event.t !== 'crate') continue;
+    let track = tracks.find((candidate) => candidate.at === event.from);
+    if (!track) {
+      track = { id: tracks.length, start: event.from, at: event.from, steps: [] };
+      tracks.push(track);
+    }
+    track.steps.push({ at: event.to, delay: (movement + 1) * 110 });
+    track.at = event.to;
+    movement++;
+  }
+  const occupied = new Set(finalCrates);
+  return tracks.filter((track) => occupied.has(track.at));
+}
+
+function Puck({
+  at,
+  path,
+  tick,
+  reducedMotion
+}: {
+  at: number;
+  path?: PuckTrack;
+  tick: number;
+  reducedMotion: boolean;
+}) {
+  const [position, setPosition] = useState(() => (path && !reducedMotion ? path.start : at));
+
+  useEffect(() => {
+    if (!path || reducedMotion || path.steps.length === 0) {
+      setPosition(at);
+      return;
+    }
+    setPosition(path.start);
+    const timers = path.steps.map((step) =>
+      window.setTimeout(() => setPosition(step.at), step.delay)
+    );
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [tick, at, path, reducedMotion]);
+
+  return (
+    <div className="entity puck" style={pct(position)}>
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <ellipse cx="50" cy="60" rx="34" ry="17" className="puck-side" />
+        <rect x="16" y="46" width="68" height="14" className="puck-side" />
+        <ellipse cx="50" cy="46" rx="34" ry="17" className="puck-top" />
+        <ellipse cx="50" cy="46" rx="20" ry="9" className="puck-ring" />
+      </svg>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ effects
 
 type Fx = { kind: string; at: number; to?: number; color?: string | undefined; delay: number };
@@ -758,6 +817,11 @@ type Props = {
 
 export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, previews, showLandings, focus, reducedMotion, hint, onAction, onInspect }: Props) {
   const tiles = useMemo(() => buildTiles(world, state), [world, state]);
+  const puckTracks = useMemo(() => buildPuckTracks(events, state.crates), [events, state.crates]);
+  const puckTrackByEnd = useMemo(
+    () => new Map(puckTracks.map((track) => [track.at, track])),
+    [puckTracks]
+  );
   const celebrate = state.solved && events.some((e) => e.t === 'solved') && !reducedMotion;
   const fx = reducedMotion ? [] : effectsFor(events, world);
   const [courierAt, setCourierAt] = useState(state.pos);
@@ -1090,16 +1154,15 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
           ) : null
         )}
 
-        {state.crates.map((c, k) =>
+        {state.crates.map((c) =>
           world.has.PUCKS ? (
-            <div key={`puck${k}`} className="entity puck" style={pct(c)}>
-              <svg viewBox="0 0 100 100" aria-hidden="true">
-                <ellipse cx="50" cy="60" rx="34" ry="17" className="puck-side" />
-                <rect x="16" y="46" width="68" height="14" className="puck-side" />
-                <ellipse cx="50" cy="46" rx="34" ry="17" className="puck-top" />
-                <ellipse cx="50" cy="46" rx="20" ry="9" className="puck-ring" />
-              </svg>
-            </div>
+            <Puck
+              key={puckTrackByEnd.has(c) ? `puck-${tick}-${puckTrackByEnd.get(c)?.id}` : `puck-static-${c}`}
+              at={c}
+              path={puckTrackByEnd.get(c)}
+              tick={tick}
+              reducedMotion={reducedMotion}
+            />
           ) : (
             <div key={`crate${k}`} className="entity crate" style={pct(c)}>
               <svg viewBox="0 0 100 100" aria-hidden="true">
