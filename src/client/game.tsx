@@ -452,7 +452,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         </nav>
       </header>
 
-      <section className="tapes" aria-label="Today’s mutations">
+      <section className="tapes" aria-label={infinite ? "Puzzle mutations" : "Today’s mutations"}>
         {puzzle.mutations.map((m, k) => (
           <Tape
             key={m}
@@ -699,7 +699,7 @@ function InfinitePicker({ onStart, disabled }: { onStart: (tier: TierId) => void
           </button>
         ))}
       </div>
-      <button type="button" className="btn" block={false} disabled={disabled} onClick={() => onStart(selected)}>
+      <button type="button" className="btn" disabled={disabled} onClick={() => onStart(selected)}>
         Generate {chosen.name} puzzle
       </button>
     </div>
