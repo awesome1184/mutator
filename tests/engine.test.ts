@@ -2,14 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { addDays } from '../src/shared/engine/date.ts';
-import { checkMutationImpact, generatePuzzle, generateWithReport } from '../src/shared/engine/generator.ts';
+import { buildSafetyNetPuzzle, checkMutationImpact, generatePuzzle, generateWithReport } from '../src/shared/engine/generator.ts';
 import { parseActions } from '../src/shared/engine/grid.ts';
 import { initialState, replay, stateKey, step } from '../src/shared/engine/sim.ts';
 import { solve } from '../src/shared/engine/solver.ts';
 import { compileWorld, emitterDir, exitFor } from '../src/shared/engine/world.ts';
 import { nextBlight, previewActions } from '../src/shared/engine/forecast.ts';
 import { difficultyOf } from '../src/shared/engine/difficulty.ts';
-import { dayPlan } from '../src/shared/engine/schedule.ts';
+import { dayPlan, mutationsFor } from '../src/shared/engine/schedule.ts';
+import { ALL_MUTATIONS, MUTATIONS } from '../src/shared/engine/mutations.ts';
+import { SeededRng } from '../src/shared/engine/rng.ts';
 import type { Action } from '../src/shared/engine/types.ts';
 import { at, co, makePuzzle, walls } from './helpers.ts';
 import type { StepResult } from '../src/shared/engine/types.ts';
@@ -97,7 +99,7 @@ test('2026-12-19 keeps the voted-in Magnetism mutation and verifies both rules',
   const report = generateWithReport(date, { pick: 'MAGNETISM' });
   assert.equal(report.puzzle.communityPick, 'MAGNETISM');
   assert.deepEqual(report.puzzle.mutations, ['FLOOD', 'MAGNETISM']);
-  assert.equal(report.puzzle.generatorVersion, 7);
+  assert.equal(report.puzzle.generatorVersion, 8);
   assert.equal(report.relevant, true, JSON.stringify(report.diagnostics ?? null));
   assert.deepEqual(
     report.mutationImpacts.map(({ mutation }) => mutation).sort(),
@@ -106,6 +108,43 @@ test('2026-12-19 keeps the voted-in Magnetism mutation and verifies both rules',
   for (const { mutation, impact } of report.mutationImpacts) {
     assert.equal(impact.status, 'matters', `${mutation} is still irrelevant: ${JSON.stringify(impact)}`);
     assert.ok(impact.evidence === 'par' || impact.evidence === 'route');
+  }
+});
+
+test('the safety net solves every mutation alone and every scheduled ballot combination', () => {
+  const verify = (date: string, mutations: import('../src/shared/engine/types.ts').MutationId[], pick: import('../src/shared/engine/types.ts').MutationId | null) => {
+    const plan = dayPlan(date);
+    const puzzle = buildSafetyNetPuzzle(date, plan, mutations, pick);
+    assert.ok(puzzle.mutations.length === 0 || puzzle.mutations.includes(pick ?? puzzle.mutations[0]!), `${date}: safety net discarded the vote`);
+    assert.equal(puzzle.communityPick, pick);
+    const actions = parseActions(puzzle.solution ?? '');
+    assert.ok(actions, `${date}: safety net has no route`);
+    const result = replay(compileWorld(puzzle), actions);
+    assert.ok(result.ok && result.solved, `${date}: safety net route does not solve (${mutations.join('+')})`);
+    assert.equal(result.solvedAt, puzzle.par, `${date}: safety net Par mismatch`);
+    return puzzle;
+  };
+
+  for (const mutation of ALL_MUTATIONS) {
+    const puzzle = verify('2026-12-19', [mutation], mutation);
+    assert.ok(puzzle.mutations.includes(mutation), `${mutation}: single-mutation fallback dropped the pick`);
+  }
+
+  let date = '2026-12-01';
+  for (let day = 0; day < 42; day++) {
+    const plan = dayPlan(date);
+    for (const pick of plan.candidates) {
+      const scheduled = mutationsFor(plan, pick);
+      const mutations = [...scheduled.mutations];
+      for (const catalyst of [...mutations]) {
+        const hosts = (MUTATIONS[catalyst]?.hosts ?? null);
+        if (hosts && !mutations.some((candidate) => hosts.includes(candidate))) {
+          mutations.push(new SeededRng(`${date}:host:${catalyst}`).pick(hosts));
+        }
+      }
+      verify(date, [...new Set(mutations)], scheduled.communityPick);
+    }
+    date = addDays(date, 1);
   }
 });
 
