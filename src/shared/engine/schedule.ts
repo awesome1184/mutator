@@ -31,7 +31,7 @@ export const TIERS: Record<number, Tier> = {
   4: { id: 'tricky', label: 'Tricky', slots: 2, par: [10, 16], walls: [3, 6], difficulty: 8 },
   5: { id: 'hard', label: 'Hard', slots: 2, par: [11, 18], walls: [3, 7], difficulty: 9 },
   6: { id: 'expert', label: 'Expert', slots: 2, par: [12, 22], walls: [4, 7], difficulty: 10 },
-  0: { id: 'anomaly', label: 'Anomaly', slots: 3, par: [12, 22], walls: [6, 9], difficulty: 12 }
+  0: { id: 'anomaly', label: 'Anomaly', slots: 3, par: [10, 22], walls: [6, 9], difficulty: 9 }
 };
 
 /** Catalysts (mutations with hosts) only matter next to a host, so they are never a primary. */
