@@ -8,10 +8,10 @@ import { context, requestExpandedMode } from '@devvit/web/client';
 import { padNumber, prettyDate } from '../shared/engine/date.ts';
 import { MUTATIONS } from '../shared/engine/mutations.ts';
 import { TIERS } from '../shared/engine/schedule.ts';
-import type { Coord, Puzzle } from '../shared/engine/types.ts';
+
 import { getApi, type SplashResponse } from './lib/api.ts';
 import { Difficulty } from './game/Difficulty.tsx';
-import { Tape } from './game/Tape.tsx';
+import { MutationInteraction, Tape } from './game/Tape.tsx';
 import { Stars } from './game/Panels.tsx';
 import { Wordmark } from './game/Wordmark.tsx';
 
@@ -21,69 +21,64 @@ function requestedDate(): string | undefined {
   return new URLSearchParams(window.location.search).get('date') ?? undefined;
 }
 
-/** Feature tiles as coloured dots, using each mutation's ink. */
-function features(p: Puzzle): { r: number; c: number; ink: string }[] {
-  const out: { r: number; c: number; ink: string }[] = [];
-  const add = (list: Coord[], m: keyof typeof MUTATIONS): void => {
-    if (p.mutations.includes(m)) for (const t of list) out.push({ r: t.r, c: t.c, ink: MUTATIONS[m].ink });
-  };
-  add(p.portals, 'PORTALS');
-  add(p.conveyors, 'CONVEYOR');
-  add(p.ice, 'CRYO_SLICK');
-  add(p.gates, 'PHASE_GATES');
-  add(p.doors, 'BLAST_DOORS');
-  add(p.plates, 'BLAST_DOORS');
-  add(p.reflectors, 'REFLECTORS');
-  add(p.oneWays, 'ONE_WAY_GATES');
-  add(p.vents, 'VENTILATION');
-  add(p.phaseTiles, 'PHASE_LAYERS');
-  if (p.pursuerStart && p.mutations.includes('PURSUER')) add([p.pursuerStart], 'PURSUER');
-  add(p.blight, 'INFECTION');
-  add(p.cracked ?? [], 'DECAY');
-  add(p.crates ?? [], 'CRATES');
-  add(p.springs ?? [], 'SPRINGS');
-  add(p.paintPads ?? [], 'PAINT');
-  add(p.paintGates ?? [], 'PAINT');
-  add(p.keys ?? [], 'KEYS');
-  add(p.locks ?? [], 'KEYS');
-  add(p.mud ?? [], 'MUD');
-  if (p.droneStart) add([p.droneStart], 'MIRROR_DRONE');
-  if (p.echoStart) add([p.echoStart], 'ECHO');
-  return out;
-}
-
-/** A still picture of the starting board. No engine needed. */
-function MiniPlate({ p }: { p: Puzzle }) {
-  const at = (c: Coord): { x: number; y: number } => ({ x: c.c * 10 + 5, y: c.r * 10 + 5 });
-  const cells: Coord[] = p.cells;
-  const s = at(p.start);
-  const e = at(p.exit);
+/**
+ * A small, deliberately unmodified board that teaches the game's core loop:
+ * collect both energy cells, then reach the exit. The route is illustrative,
+ * deterministic, and independent of today's mutation pair.
+ */
+function DemoPlate() {
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const route = 'M50 250 L150 250 L250 250 L250 150 L250 50 L350 50 L450 50 L450 150 L450 250 L450 350 L450 450';
   return (
-    <svg className="mini-plate" viewBox="-3 -3 76 76" role="img" aria-label="Today’s starting board">
-      <path d="M-2 -2H64l8 8V72H-2z" className="mp-plate" />
-      {p.grid.map((row, r) =>
-        row.split('').map((ch, c) =>
-          ch === '#' ? (
-            <rect key={`${r}-${c}`} x={c * 10 + 1} y={r * 10 + 1} width="8" height="8" rx="1.6" className="mp-wall" />
-          ) : (
-            <circle key={`${r}-${c}`} cx={c * 10 + 5} cy={r * 10 + 5} r="3.6" className="mp-well" />
-          )
-        )
-      )}
-      {features(p).map((f, k) => (
-        <circle key={`f${k}`} cx={f.c * 10 + 5} cy={f.r * 10 + 5} r="2.2" fill={f.ink} />
-      ))}
-      <rect x={e.x - 3.2} y={e.y - 3.2} width="6.4" height="6.4" rx="1.2" className="mp-exit" />
-      {cells.map((c, k) => {
-        const q = at(c);
-        return <rect key={k} x={q.x - 2.2} y={q.y - 3} width="4.4" height="6" rx="1" className="mp-cell" />;
-      })}
-      <g className="mp-me-blob" transform={`translate(${s.x} ${s.y})`}>
-        <circle r="4.3" fill="none" stroke="var(--courier)" strokeWidth="0.9" />
-        <circle r="3.4" className="mp-me-halo" />
-        <circle r="2.5" className="mp-me" />
-      </g>
-    </svg>
+    <div className="demo-preview">
+      <svg className="demo-plate" viewBox="0 0 500 500" role="img" aria-label="A small board where the Courier collects two energy cells and reaches the exit.">
+        <path d="M18 18H448L482 52V482H18Z" className="demo-frame" />
+        {Array.from({ length: 25 }, (_, i) => {
+          const x = 50 + (i % 5) * 100;
+          const y = 50 + Math.floor(i / 5) * 100;
+          return <circle key={i} cx={x} cy={y} r="35" className="demo-well" />;
+        })}
+        <path d={route} className="demo-route" />
+        <text x="50" y="310" textAnchor="middle" className="demo-label">START</text>
+
+        <g className="demo-cell">
+          <rect x="230" y="226" width="40" height="48" rx="7" />
+          <path d="M254 233L241 253h9l-4 14 17-22h-10z" />
+          {!reducedMotion && (
+            <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.18;0.22;0.96;1" dur="8.4s" repeatCount="indefinite" />
+          )}
+        </g>
+        <g className="demo-cell">
+          <rect x="430" y="26" width="40" height="48" rx="7" />
+          <path d="M454 33L441 53h9l-4 14 17-22h-10z" />
+          {!reducedMotion && (
+            <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.58;0.62;0.96;1" dur="8.4s" repeatCount="indefinite" />
+          )}
+        </g>
+
+        <g className="demo-exit">
+          <rect x="423" y="423" width="54" height="54" rx="7" />
+          <path d="M438 465V444a12 12 0 0124 0v21" />
+          <circle cx="456" cy="454" r="2.5" />
+        </g>
+        <text x="450" y="495" textAnchor="middle" className="demo-label">EXIT</text>
+
+        <g className="demo-courier" transform={reducedMotion ? 'translate(50 250)' : undefined}>
+          <circle r="31" className="demo-courier-ring" />
+          <circle r="24" className="demo-courier-core" />
+          <path d="M-7 0L0 -10L7 0" className="demo-courier-mark" />
+          {!reducedMotion && (
+            <animateMotion
+              dur="8.4s"
+              repeatCount="indefinite"
+              calcMode="linear"
+              path={route}
+            />
+          )}
+        </g>
+      </svg>
+      <p className="demo-caption">THE BASIC LOOP · NO MUTATIONS</p>
+    </div>
   );
 }
 
@@ -120,13 +115,18 @@ function Splash() {
 
       {p ? (
         <div className="sp-body">
-          <MiniPlate p={p} />
+          <DemoPlate />
           <div className="sp-copy">
+            <div className="sp-intro">
+              <p className="sp-kicker">THE DAILY GRID PUZZLE</p>
+              <p className="sp-headline">Two cells. One exit.</p>
+            </div>
             <div className="tapes">
               {p.mutations.map((m, k) => (
                 <Tape key={m} id={m} index={k} voted={p.communityPick === m} />
               ))}
             </div>
+            <MutationInteraction mutations={p.mutations} compact />
             <p className="sp-stats">
               Par {p.par}. {data?.solvers ? `${data.solvers} solved so far` : 'Nobody has solved it yet'}
               {pctPar !== null ? `, ${pctPar}% of them on par.` : '.'}

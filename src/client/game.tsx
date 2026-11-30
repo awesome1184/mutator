@@ -18,7 +18,7 @@ import { play, isMuted, setMuted } from './lib/sound.ts';
 import { load, save } from './lib/storage.ts';
 import { Board, PAINT_INK } from './game/Board.tsx';
 import { Gauge } from './game/Gauge.tsx';
-import { Tape } from './game/Tape.tsx';
+import { MutationInteraction, Tape } from './game/Tape.tsx';
 import { Difficulty } from './game/Difficulty.tsx';
 import { Wordmark } from './game/Wordmark.tsx';
 import { Controls } from './game/Controls.tsx';
@@ -153,6 +153,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   const [ranks, setRanks] = useState<LeaderboardResponse | null>(null);
   const [past, setPast] = useState<ArchiveEntry[] | null>(null);
   const [focus, setFocus] = useState<Action | null>(null);
+  const [expandedMutation, setExpandedMutation] = useState<MutationId | null>(null);
   const [muted, setMutedState] = useState(isMuted());
   const [showLandings, setShowLandings] = useState(load('mutator-landings', true));
   const [hintSeen, setHintSeen] = useState(load('mutator-hint-seen', false));
@@ -417,8 +418,30 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
 
       <section className="tapes" aria-label="Today’s mutations">
         {puzzle.mutations.map((m, k) => (
-          <Tape key={m} id={m} index={k} voted={puzzle.communityPick === m} onClick={() => setSheet('rules')} />
+          <Tape
+            key={m}
+            id={m}
+            index={k}
+            voted={puzzle.communityPick === m}
+            expanded={expandedMutation === m}
+            onClick={() => setExpandedMutation((current) => (current === m ? null : m))}
+          />
         ))}
+        {expandedMutation && (
+          <aside className="mutation-detail" aria-live="polite">
+            <div className="mutation-detail-head">
+              <strong>{MUTATIONS[expandedMutation].name}</strong>
+              <button type="button" onClick={() => setExpandedMutation(null)} aria-label="Close mutation details">
+                Close
+              </button>
+            </div>
+            <p>{MUTATIONS[expandedMutation].rule}</p>
+            <p className="mutation-detail-tip">{MUTATIONS[expandedMutation].tip}</p>
+            <button type="button" className="link-btn" onClick={() => setSheet('rules')}>
+              All rules and interactions
+            </button>
+          </aside>
+        )}
       </section>
 
       <section className="stage">
@@ -480,6 +503,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
             )}
           </p>
         )}
+        <MutationInteraction mutations={puzzle.mutations} />
         <Forecast world={world} turn={state.turn} />
         <Controls
           world={world}

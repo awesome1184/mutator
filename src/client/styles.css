@@ -2956,3 +2956,268 @@ button.tape:hover .tape-strip {
     stroke-width: 7;
   }
 }
+
+
+/* ---------------------------------------------------------------- editorial polish */
+
+.tapes {
+  position: relative;
+}
+
+.tape[aria-expanded='true'] .tape-strip {
+  filter: drop-shadow(0 2px 0 rgba(15, 18, 80, 0.45)) brightness(1.04);
+}
+
+.mutation-detail {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 8px;
+  max-height: min(42dvh, 240px);
+  overflow: auto;
+  padding: 12px 14px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--plate-line);
+  border-top: 3px solid var(--marker);
+  border-radius: 3px;
+  box-shadow: 0 12px 28px rgba(12, 14, 64, 0.28);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.mutation-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.mutation-detail-head button {
+  padding: 2px 0;
+  border: 0;
+  color: var(--ink-soft);
+  background: none;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mutation-detail-tip {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.mutation-detail .link-btn {
+  justify-self: start;
+  color: var(--marker);
+  font-size: 12.5px;
+}
+
+.interaction-card {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-left: 3px solid #f2b200;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--on-bench);
+}
+
+.interaction-card.compact {
+  padding: 9px 11px;
+  gap: 3px;
+}
+
+.interaction-kicker {
+  color: var(--on-bench-soft);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  line-height: 1.2;
+}
+
+.interaction-pair {
+  font-size: 14px;
+  font-weight: 850;
+  font-stretch: 92%;
+}
+
+.interaction-copy {
+  max-width: 52ch;
+  color: var(--on-bench-soft);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.interaction-card.compact .interaction-pair {
+  font-size: 13px;
+}
+
+.interaction-card.compact .interaction-copy {
+  font-size: 11.5px;
+}
+
+.sp-intro {
+  display: grid;
+  gap: 3px;
+}
+
+.sp-kicker {
+  color: var(--on-bench-soft);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.sp-headline {
+  color: var(--on-bench);
+  font-size: clamp(17px, 2.3vw, 23px);
+  font-weight: 850;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+
+.demo-preview {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+}
+
+.demo-plate {
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  aspect-ratio: 1;
+  filter: drop-shadow(0 4px 0 var(--bench-deep));
+}
+
+.demo-frame {
+  fill: var(--plate);
+  stroke: var(--plate-line);
+  stroke-width: 3;
+}
+
+.demo-well {
+  fill: var(--well);
+  stroke: var(--well-rim);
+  stroke-width: 4;
+}
+
+.demo-route {
+  fill: none;
+  stroke: var(--courier);
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 2 15;
+  opacity: 0.55;
+}
+
+.demo-label {
+  fill: var(--ink-soft);
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 850;
+  letter-spacing: 0.12em;
+}
+
+.demo-cell rect {
+  fill: var(--cell);
+  stroke: var(--cell-edge);
+  stroke-width: 5;
+}
+
+.demo-cell path {
+  fill: #fff;
+  stroke: var(--cell-edge);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.demo-exit rect {
+  fill: var(--ink);
+  stroke: #fff;
+  stroke-width: 5;
+}
+
+.demo-exit path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.demo-exit circle {
+  fill: var(--cell);
+}
+
+.demo-courier-ring {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 7;
+}
+
+.demo-courier-core {
+  fill: var(--courier);
+  stroke: var(--courier-edge);
+  stroke-width: 4;
+}
+
+.demo-courier-mark {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.demo-caption {
+  color: var(--on-bench-soft);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-align: center;
+}
+
+.result-share {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+}
+
+.result-card-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--plate-line);
+  border-radius: 5px;
+  box-shadow: 0 3px 0 var(--plate-line);
+}
+
+.result-share-caption {
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 360px) {
+  .demo-preview {
+    width: 60%;
+  }
+
+  .sp-copy {
+    gap: 10px;
+  }
+
+  .interaction-card.compact .interaction-copy {
+    font-size: 11px;
+  }
+}

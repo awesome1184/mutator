@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ArchiveEntry, BoardEntry, DayStats, LeaderboardResponse, Profile, Result, StreakEntry, VoteInfo } from '../../shared/api.ts';
 import { padNumber, prettyDate } from '../../shared/engine/date.ts';
 import { MUTATIONS } from '../../shared/engine/mutations.ts';
@@ -209,14 +209,84 @@ type ResultProps = {
   onRanks: () => void;
 };
 
+
+function downloadResultCard(svg: SVGSVGElement | null, number: number): void {
+  if (!svg) return;
+  const source = new XMLSerializer().serializeToString(svg);
+  const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `mutator-${padNumber(number)}-result.svg`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+
 export function ResultPanel(p: ResultProps) {
   const r = p.result;
+  const cardRef = useRef<SVGSVGElement>(null);
+  const saveCard = (): void => downloadResultCard(cardRef.current, p.puzzle.number);
   return (
     <div className="result">
-      <div className="result-top">
-        <Stars n={r.stars} size={30} />
-        <p className="verdict">{verdict(r.moves, r.par, r.clean)}</p>
-      </div>
+      <figure className="result-share">
+        <svg
+          ref={cardRef}
+          className="result-card-art"
+          viewBox="0 0 1200 630"
+          role="img"
+          aria-label={`MUTATOR puzzle ${p.puzzle.number}: ${r.moves} moves, par ${r.par}, ${r.stars} stars.`}
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <rect width="1200" height="630" fill="#3d45c2" />
+          <path d="M0 0H1200V630H0Z" fill="url(#result-grid)" />
+          <defs>
+            <pattern id="result-grid" width="26" height="26" patternUnits="userSpaceOnUse">
+              <path d="M26 0H0V26" fill="none" stroke="#ffffff" strokeOpacity=".075" strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect x="28" y="28" width="1144" height="574" rx="14" fill="#f7f8fc" />
+          <text x="86" y="112" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="58" fontWeight="900" letterSpacing="-2">MUTATOR</text>
+          <text x="90" y="154" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="22" fontWeight="700">
+            DAILY PLATE #{padNumber(p.puzzle.number)} · {prettyDate(p.puzzle.dateKey).toUpperCase()}
+          </text>
+
+          <text x="84" y="358" fill="#3d45c2" fontFamily="Arial, sans-serif" fontSize="190" fontWeight="900">{r.moves}</text>
+          <text x="98" y="405" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="25" fontWeight="800" letterSpacing="4">MOVES</text>
+
+          <path d="M405 204V474" stroke="#d6dbef" strokeWidth="3" />
+          <text x="462" y="262" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="25" fontWeight="800" letterSpacing="3">PAR</text>
+          <text x="458" y="374" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="108" fontWeight="900">{r.par}</text>
+          <text x="462" y="432" fill="#3d45c2" fontFamily="Arial, sans-serif" fontSize="27" fontWeight="800">{verdict(r.moves, r.par, r.clean).toUpperCase()}</text>
+          <g transform="translate(465 472)">
+            {[0, 1, 2].map((k) => (
+              <circle key={k} cx={k * 38 + 12} cy="0" r="12" fill={k < r.stars ? "#f2b200" : "none"} stroke="#8a6500" strokeWidth="3" />
+            ))}
+          </g>
+
+          <g transform="translate(820 184)">
+            <rect x="-22" y="-22" width="280" height="280" rx="15" fill="#e3e7f4" stroke="#c6cce6" strokeWidth="5" />
+            {Array.from({ length: 49 }, (_, i) => (
+              <circle key={i} cx={12 + (i % 7) * 36} cy={12 + Math.floor(i / 7) * 36} r="11" fill="#f7f8fc" stroke="#c6cce6" strokeWidth="2" />
+            ))}
+            <circle cx="48" cy="156" r="17" fill="#ff5a1f" stroke="#b8370c" strokeWidth="5" />
+            <rect x="156" y="12" width="22" height="28" rx="5" fill="#f2b200" stroke="#8a6500" strokeWidth="3" />
+            <rect x="192" y="192" width="22" height="28" rx="5" fill="#f2b200" stroke="#8a6500" strokeWidth="3" />
+            <rect x="190" y="190" width="36" height="36" rx="6" fill="none" stroke="#1d1b45" strokeWidth="5" />
+          </g>
+
+          {p.puzzle.mutations.map((m, i) => (
+            <g key={m} transform={`translate(${88 + i * 350} 530)`}>
+              <rect width="326" height="48" rx="7" fill="#ffffff" stroke="#d6dbef" strokeWidth="2" />
+              <rect width="10" height="48" rx="5" fill={MUTATIONS[m].ink} />
+              <text x="26" y="31" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="21" fontWeight="700">{MUTATIONS[m].name}</text>
+            </g>
+          ))}
+          <text x="1110" y="585" textAnchor="end" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="16" fontWeight="700" letterSpacing="2">TWO CELLS. ONE EXIT.</text>
+        </svg>
+        <figcaption className="result-share-caption">Your MUTATOR result, ready to save and share.</figcaption>
+      </figure>
       <p className="result-line">
         {r.moves} moves against a par of {r.par}
         {r.rewinds === 0 ? ', with no undos.' : `, with ${r.rewinds} ${r.rewinds === 1 ? 'undo' : 'undos'}.`}
@@ -245,6 +315,9 @@ export function ResultPanel(p: ResultProps) {
       <Histogram day={p.day} par={r.par} mine={p.official?.moves ?? r.moves} />
 
       <div className="result-actions">
+        <button type="button" className="btn ghost" onClick={saveCard}>
+          Save result image
+        </button>
         {p.loggedIn ? (
           <button type="button" className="btn" onClick={p.onComment}>
             Post my result as a comment
