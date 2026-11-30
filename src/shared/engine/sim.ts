@@ -240,7 +240,7 @@ function pressPlate(ctx: Ctx, at: number): void {
   if (ctx.doorsOpen) {
     // Doors never slam shut on something standing in a doorway.
     const L = ctx.L;
-    if (L.door[ctx.pos] || (ctx.drone >= 0 && L.door[ctx.drone]) || (ctx.echo >= 0 && L.door[ctx.echo])) return;
+    if (L.door[ctx.pos] || (ctx.drone >= 0 && L.door[ctx.drone]) || (ctx.echo >= 0 && L.door[ctx.echo]) || (ctx.pursuer >= 0 && L.door[ctx.pursuer])) return;
     if (ctx.crates.some((c) => L.door[c])) return;
   }
   ctx.doorsOpen = !ctx.doorsOpen;
