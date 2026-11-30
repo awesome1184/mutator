@@ -1552,7 +1552,13 @@ function transformSafetyPuzzle(source: Puzzle, turns: number, mirror: boolean): 
  * given a single entrance so the route cannot be reduced to three straight
  * walks between the start, cells and exit.
  */
-function addSafetyMaze(source: Puzzle, seed: string, variant: number, targetWalls: number): Puzzle {
+function addSafetyMaze(
+  source: Puzzle,
+  seed: string,
+  variant: number,
+  targetWalls: number,
+  pocketCount = 1
+): Puzzle {
   const puzzle = source;
   const rng = new SeededRng(seed + ':safety-maze:' + variant);
   const grid = puzzle.grid.map((row) => row.split(''));
@@ -1602,19 +1608,20 @@ function addSafetyMaze(source: Puzzle, seed: string, variant: number, targetWall
     for (const slot of ringOf(toIdx(hub))) reserved[slot] = 1;
   }
 
-  // Pocket one non-orbiting objective when its approach is clear.
-  if (variant % 2 === 0) {
-    const targets = rng.shuffle([...puzzle.cells, puzzle.exit]);
-    for (const target of targets) {
-      const neighbours = DIR_LIST.map((dir) => stepIdx(toIdx(target), dir)).filter((i) => i >= 0);
-      if (neighbours.length < 3) continue;
-      if (neighbours.some((i) => reserved[i] || grid[rowOf(i)]?.[colOf(i)] !== '.')) continue;
-      const entrance = rng.pick(neighbours);
-      for (const i of neighbours) {
-        if (i !== entrance) (grid[rowOf(i)] as string[])[colOf(i)] = '#';
-      }
-      break;
+  // Put one or more objectives in small single-entry pockets. This prevents
+  // the fallback from becoming three obvious straight walks to the targets.
+  let pocketsAdded = 0;
+  const targets = rng.shuffle([...puzzle.cells, puzzle.exit]);
+  for (const target of targets) {
+    const neighbours = DIR_LIST.map((dir) => stepIdx(toIdx(target), dir)).filter((i) => i >= 0);
+    if (neighbours.length < 3) continue;
+    if (neighbours.some((i) => reserved[i] || grid[rowOf(i)]?.[colOf(i)] !== '.')) continue;
+    const entrance = rng.pick(neighbours);
+    for (const i of neighbours) {
+      if (i !== entrance) (grid[rowOf(i)] as string[])[colOf(i)] = '#';
     }
+    pocketsAdded++;
+    if (pocketsAdded >= pocketCount) break;
   }
 
   let wallCount = grid.reduce((sum, row) => sum + row.filter((ch) => ch === '#').length, 0);
@@ -1667,7 +1674,10 @@ export function buildSafetyNetPuzzle(
   }
   if (!sets.some((set) => set.length === 0)) sets.push([]);
 
-  const wallTargets = [11, 10, 9, 8, 7, 6, 6, 5] as const;
+  const wallTargets = plan.tier.id === 'anomaly'
+    ? ([16, 15, 14, 13, 12, 11, 10, 9] as const)
+    : ([11, 10, 9, 8, 7, 6, 6, 5] as const);
+  const pocketCount = plan.tier.id === 'anomaly' ? 2 : 1;
   let best: { puzzle: Puzzle; score: number } | null = null;
 
   for (const active of sets) {
@@ -1693,7 +1703,8 @@ export function buildSafetyNetPuzzle(
         transformed,
         seed + ':' + activeMutations.join('+'),
         variant,
-        wallTargets[variant] as number
+        wallTargets[variant] as number,
+        pocketCount
       );
       const result = solve(compileWorld(candidate), { maxDepth: 40, maxStates: 500_000 });
       if (!result.solvable || result.truncated) continue;
