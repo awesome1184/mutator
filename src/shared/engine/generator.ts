@@ -1504,7 +1504,7 @@ const INFINITE_WEEKDAY: Record<TierId, number> = {
 export function randomInfiniteMutations(plan: DayPlan, seed: string): MutationId[] {
   const rng = new SeededRng(`${seed}:mutation-set`);
   // A long same-weekday window samples the full rotating roster and candidate pool.
-  const sampleDate = addDays(plan.dateKey, rng.int(0, 520) * 7);
+  const sampleDate = addDays(plan.dateKey, rng.int(1, 521) * 7);
   const samplePlan = dayPlan(sampleDate);
   const pick = rng.pick(samplePlan.candidates);
   return mutationsFor(samplePlan, pick).mutations;
