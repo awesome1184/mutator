@@ -49,7 +49,10 @@ export type Env = {
   avatars?: (names: string[]) => Promise<Record<string, string | null>>;
 };
 
+const LEGACY_PUZZLE_VERSIONS = [9, 8] as const;
+
 const K = {
+  puzzleVersion: (v: number, d: string) => `puzzle:v${v}:${d}`,
   puzzle: (d: string) => `puzzle:v${RULES_VERSION}:${d}`,
   /** Puzzles built ahead of time, one per possible vote outcome. */
   drafts: (d: string) => `drafts:v${RULES_VERSION}:${d}`,
@@ -80,6 +83,24 @@ function currentGeneratorDraft(raw: string | null | undefined): Puzzle | null {
 // Puzzles
 // ---------------------------------------------------------------------------
 
+async function readFrozenPuzzle(kv: Kv, date: string): Promise<Puzzle | null> {
+  for (const version of [RULES_VERSION, ...LEGACY_PUZZLE_VERSIONS]) {
+    const raw = await kv.get(K.puzzleVersion(version, date));
+    if (!raw) continue;
+    try {
+      const puzzle = JSON.parse(raw) as Puzzle;
+      if (puzzle.v === version) return puzzle;
+    } catch {
+      // Corrupt historical cache. The score guard in loadPuzzle fails closed.
+    }
+  }
+  return null;
+}
+
+async function hasFrozenPuzzle(kv: Kv, date: string): Promise<boolean> {
+  return (await readFrozenPuzzle(kv, date)) !== null;
+}
+
 export async function communityPick(kv: Kv, date: string): Promise<MutationId | null> {
   const plan = dayPlan(date);
   const tallies = await kv.hGetAll(K.votes(date));
@@ -96,16 +117,26 @@ export async function communityPick(kv: Kv, date: string): Promise<MutationId | 
   return best;
 }
 
-/** Loads the frozen puzzle for a date, generating (and freezing) it on first use. */
+/** Loads a frozen puzzle, retaining the exact engine rules that created it. */
 export async function loadPuzzle(env: Env, date: string): Promise<Puzzle> {
-  const cached = await env.kv.get(K.puzzle(date));
-  if (cached) return JSON.parse(cached) as Puzzle;
+  const cached = await readFrozenPuzzle(env.kv, date);
+  if (cached) {
+    await env.kv.zAdd(K.days, date, cached.number);
+    return cached;
+  }
+  const [results, stats, dist, board] = await Promise.all([
+    env.kv.hGetAll(K.results(date)),
+    env.kv.hGetAll(K.stats(date)),
+    env.kv.hGetAll(K.dist(date)),
+    env.kv.zRange(K.board(date), 0, 0)
+  ]);
+  if (Object.keys(results).length || Object.keys(stats).length || Object.keys(dist).length || board.length) {
+    throw new Error("Cannot regenerate frozen puzzle " + date + ": historical scores exist but its puzzle cache is missing.");
+  }
   const pick = await communityPick(env.kv, date);
-  // A draft is exactly what generatePuzzle would return, built earlier by prepareTomorrow.
   const draft = currentGeneratorDraft(await env.kv.hGet(K.drafts(date), pick ?? 'none'));
   const puzzle = draft ?? generatePuzzle(date, { pick });
   await env.kv.set(K.puzzle(date), JSON.stringify(puzzle), { nx: true });
-  // Re-read so concurrent generators agree on the stored copy.
   const stored = await env.kv.get(K.puzzle(date));
   const final = stored ? (JSON.parse(stored) as Puzzle) : puzzle;
   await env.kv.zAdd(K.days, date, final.number);
@@ -258,7 +289,7 @@ export async function getVote(env: Env, viewingDate: string): Promise<VoteInfo |
   const [tallies, mine, frozen] = await Promise.all([
     env.kv.hGetAll(K.votes(forDate)),
     env.user.name ? env.kv.hGet(K.voters(forDate), env.user.name) : Promise.resolve(null),
-    env.kv.get(K.puzzle(forDate))
+    hasFrozenPuzzle(env.kv, forDate)
   ]);
   const clean: Record<string, number> = {};
   for (const m of plan.candidates) clean[m] = Number(tallies[m] ?? 0);
@@ -280,7 +311,7 @@ export async function castVote(env: Env, mutation: string): Promise<VoteInfo | {
   if (!ALL_MUTATIONS.includes(mutation as MutationId) || !plan.candidates.includes(mutation as MutationId)) {
     return { error: 'That mutation is not on the ballot.' };
   }
-  if (await env.kv.get(K.puzzle(forDate))) return { error: 'Voting has closed.' };
+  if (await hasFrozenPuzzle(env.kv, forDate)) return { error: 'Voting has closed.' };
   const prev = await env.kv.hGet(K.voters(forDate), name);
   if (prev !== mutation) {
     if (prev && plan.candidates.includes(prev as MutationId)) await env.kv.hIncrBy(K.votes(forDate), prev, -1);
@@ -455,9 +486,8 @@ export async function getArchive(env: Env, count = 21): Promise<ArchiveEntry[]> 
   const out: ArchiveEntry[] = [];
   for (let k = 0; k < count; k++) {
     const date = addDays(today, -k);
-    const raw = await env.kv.get(K.puzzle(date));
-    if (!raw) continue;
-    const p = JSON.parse(raw) as Puzzle;
+    const p = await readFrozenPuzzle(env.kv, date);
+    if (!p) continue;
     const [solvers, mine] = await Promise.all([
       env.kv.hGet(K.stats(date), 'solvers'),
       env.user.name ? env.kv.hGet(K.results(date), env.user.name) : Promise.resolve(null)
@@ -476,9 +506,8 @@ export async function getArchive(env: Env, count = 21): Promise<ArchiveEntry[]> 
 
 /** The app's daily recap comment for the previous day. */
 export async function recapText(env: Env, date: string): Promise<string | null> {
-  const raw = await env.kv.get(K.puzzle(date));
-  if (!raw) return null;
-  const p = JSON.parse(raw) as Puzzle;
+  const p = await readFrozenPuzzle(env.kv, date);
+  if (!p) return null;
   const stats = await getDayStats(env, date);
   if (stats.solvers === 0) return null;
   const rows = await env.kv.zRange(K.board(date), 0, 2);
