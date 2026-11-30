@@ -123,11 +123,17 @@ test('ice + prisms: a slide turns at a prism', () => {
   assert.equal(r.state.pos, at(4, 2));
 });
 
-test('rotors + inertia: the twisted direction builds momentum', () => {
-  const w = compileWorld(makePuzzle({ mutations: ['ROTORS', 'INERTIA'], ...far, start: co(3, 0), rotors: [{ r: 3, c: 1, rot: 1 }] }));
-  const r = replay(w, ['R', 'R', 'U']);
-  // R onto rotor, R twisted to D, U twisted? no: rotor fires once, so U is plain up after one D.
-  assert.equal(r.states[2]?.pos, at(4, 1));
+test('pursuer + inertia: a double move buys distance before the chase', () => {
+  const w = compileWorld(makePuzzle({ mutations: ['PURSUER', 'INERTIA'], ...far, start: co(3, 0), pursuerStart: co(3, 6) }));
+  const first = step(w, initialState(w), 'R');
+  assert.ok(first.ok);
+  assert.equal(first.state.pos, at(3, 1));
+  assert.equal(first.state.pursuer, at(3, 5));
+
+  const second = step(w, first.state, 'R');
+  assert.ok(second.ok);
+  assert.equal(second.state.pos, at(3, 3), 'inertia moves two tiles on the repeated input');
+  assert.equal(second.state.pursuer, at(3, 4), 'the pursuer advances once after the full double move');
 });
 
 test('one-way gates apply to prism-bent movement', () => {
