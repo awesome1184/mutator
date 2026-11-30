@@ -1372,7 +1372,12 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
   if (has('MIRROR_DRONE')) p.droneStart = { r: 0, c: 6 };
   if (has('ECHO')) p.echoStart = { r: 6, c: 0 };
   if (has('PULSE_BEAM')) p.beam = { axis: 'col', start: 0, step: 1 };
-  if (has('FLOOD')) p.flood = { edge: 'U' };
+  if (has('FLOOD')) {
+    // Keep the exit outside the two-line flood front. The old top-edge setup
+    // flooded the top-corner objective before it could be collected.
+    p.flood = { edge: 'R' };
+    p.exit = { r: 3, c: 4 };
+  }
   return p;
 }
 
