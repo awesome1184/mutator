@@ -1327,8 +1327,13 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
       { r: 5, c: 5 }
     ];
     p.exit = { r: 3, c: 6 };
-    p.grid[1] = p.grid[1].slice(0, 5) + '.' + p.grid[1].slice(6);
-    p.grid[5] = p.grid[5].slice(0, 5) + '.' + p.grid[5].slice(6);
+    const openCell = (rowIndex: number, colIndex: number): void => {
+      const row = [...(p.grid[rowIndex] ?? '.......')];
+      row[colIndex] = '.';
+      p.grid[rowIndex] = row.join('');
+    };
+    openCell(1, 5);
+    openCell(5, 5);
   }
   if (has('ORBITAL_CELLS')) {
     if (has('MAGNETIC_CELLS')) {
