@@ -50,8 +50,7 @@ const WARMUP_POOL: readonly MutationId[] = ([
   'INERTIA',
   'SPRINGS',
   'CRATES',
-  'MUD',
-  'PUCKS'
+  'MUD'
 ] as MutationId[]).filter((m) => MUTATIONS[m].pool === 'core');
 
 export function isMild(m: MutationId): boolean {
@@ -142,9 +141,14 @@ export function dayPlan(dateKey: string): DayPlan {
   const rng = new SeededRng(`mutator:candidates:${dateKey}`);
   let candidates = rng.shuffle(pool).slice(0, 3);
   if (tier.slots === 1) {
-    // Monday's vote includes the roster mutation for the day, if it is a core one.
+    // Single-slot days include the roster mutation if it is a core one.
     const rostered = rosterAt(dayIndex);
     if (!isMild(rostered)) candidates = [rostered, ...candidates.filter((m) => m !== rostered)].slice(0, 3);
+  }
+  // Keep Ventilation available as a Monday vote option when it can coexist
+  // with the fixed primary. It is a useful introduction to turn timing.
+  if (tier.id === 'warmup' && !fixed.includes('VENTILATION') && !clash('VENTILATION')) {
+    candidates = ['VENTILATION', ...candidates.filter((m) => m !== 'VENTILATION')].slice(0, 3);
   }
 
   return { dateKey, number, weekday, tier, primary, tertiary, candidates };
