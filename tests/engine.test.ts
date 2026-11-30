@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { addDays } from '../src/shared/engine/date.ts';
-import { buildSafetyNetPuzzle, checkMutationImpact, generatePuzzle, generateWithReport } from '../src/shared/engine/generator.ts';
+import { buildSafetyNetPuzzle, checkMutationImpact, generatePuzzle, generateWithReport, randomInfiniteMutations } from '../src/shared/engine/generator.ts';
 import { parseActions } from '../src/shared/engine/grid.ts';
 import { initialState, replay, stateKey, step } from '../src/shared/engine/sim.ts';
 import { solve } from '../src/shared/engine/solver.ts';
@@ -582,6 +582,34 @@ test('mutation pools: never two mild mutations, and single-slot warm-ups avoid m
       }
     }
     d = addDays(d, 1);
+  }
+});
+
+test('Infinite Mode chooses seeded-random compatible mutations instead of the daily roster rotation', () => {
+  for (const slots of [1, 2, 3] as const) {
+    const variants = new Set<string>();
+    for (let i = 0; i < 48; i++) {
+      const seed = `infinite-mutation-test:${slots}:${i}`;
+      const mutations = randomInfiniteMutations(slots, seed);
+      assert.equal(mutations.length, slots, `expected ${slots} mutations for seed ${seed}`);
+      assert.equal(new Set(mutations).size, slots, `duplicate mutation for seed ${seed}`);
+      assert.ok(mutations.filter((mutation) => MUTATIONS[mutation].pool === 'mild').length <= 1);
+      if (slots === 1) assert.equal(MUTATIONS[mutations[0]!].pool, 'core');
+
+      for (const mutation of mutations) {
+        const meta = MUTATIONS[mutation];
+        if (meta.hosts) {
+          assert.ok(mutations.some((host) => meta.hosts?.includes(host)), `${mutation} has no selected host`);
+        }
+        for (const other of mutations) {
+          if (other === mutation) continue;
+          assert.ok(!meta.clashes?.includes(other), `${mutation} clashes with ${other}`);
+        }
+      }
+      variants.add([...mutations].sort().join('+'));
+      assert.deepEqual(randomInfiniteMutations(slots, seed), mutations, 'the same seed must reproduce the same set');
+    }
+    assert.ok(variants.size > 1, `different seeds should produce different ${slots}-mutation sets`);
   }
 });
 
