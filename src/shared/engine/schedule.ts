@@ -148,7 +148,7 @@ export function dayPlan(dateKey: string): DayPlan {
   // Keep Ventilation available as a Monday vote option when it can coexist
   // with the fixed primary. It is a useful introduction to turn timing.
   if (tier.id === 'warmup' && !fixed.includes('VENTILATION') && !clash('VENTILATION')) {
-    candidates = ['VENTILATION', ...candidates.filter((m) => m !== 'VENTILATION')].slice(0, 3);
+    candidates = ['VENTILATION' as MutationId, ...candidates.filter((m) => m !== 'VENTILATION')].slice(0, 3);
   }
 
   return { dateKey, number, weekday, tier, primary, tertiary, candidates };
