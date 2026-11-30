@@ -1523,7 +1523,7 @@ export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puz
   // refusing to serve the day's puzzle.
   if (hasVerifiedSolution(report.puzzle)) return report.puzzle;
 
-  opts.onProgress?.({ phase: 'building' });
+  opts.onProgress?.({ phase: 'solving' });
   const rescue = buildSafetyNetPuzzle(
     dateKey,
     dayPlan(dateKey),
@@ -1531,6 +1531,7 @@ export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puz
     report.puzzle.communityPick,
     `${report.puzzle.seed}:final-rescue`
   );
+  opts.onProgress?.({ phase: 'verifying' });
   if (!hasVerifiedSolution(rescue)) {
     throw new Error(`Safety-net solution verification failed for ${dateKey}`);
   }
@@ -1671,8 +1672,9 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   // The authored emergency board can still be blocked by a difficult
   // combination of globally active rules. Switch to the verified safety-net
   // family, which keeps the complete mutation set whenever it can solve it.
-  opts.onProgress?.({ phase: 'verifying' });
+  opts.onProgress?.({ phase: 'solving' });
   const safety = buildSafetyNetPuzzle(dateKey, plan, mutations, communityPick, seed);
+  opts.onProgress?.({ phase: 'verifying' });
   return {
     puzzle: safety,
     relevant: false,
