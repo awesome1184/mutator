@@ -24,6 +24,12 @@ const BOARD_SEED_VERSION = 8;
 const ABLATION_MAX_STATES = 160_000;
 const FALLBACK_VERIFICATION_BUDGET = 500_000;
 
+export type GenerationProgress = {
+  phase: 'building' | 'solving' | 'checking' | 'verifying';
+  attempt?: number;
+  maxAttempts?: number;
+};
+
 type Builder = {
   rng: SeededRng;
   muts: Set<MutationId>;
@@ -974,12 +980,19 @@ export function parRange(tier: Tier, mutations: readonly MutationId[]): [number,
  * is a relevant board to fall back on. While climbing (`climb`), every board
  * is solved, but relevance is only checked once a board is hard enough.
  */
-function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, climb = false, maxSolveStates = 45_000): Scored | null {
+function evaluate(
+  p: Puzzle,
+  tier: Tier,
+  budget: Budget,
+  best: Scored | null,
+  climb = false,
+  maxSolveStates = 45_000,
+  onProgress?: (progress: GenerationProgress) => void
+): Scored | null {
   const w = compileWorld(p);
   const [lo, hi] = parRange(tier, p.mutations);
-  // The naive player first: it needs no par and costs little. A board is hard
-  // when par sits at least tier.gap moves below their score, so the solver
-  // only has to look that deep to find out.
+  // The reference players estimate how much planning this board requires.
+  onProgress?.({ phase: 'solving' });
   const naive = naiveBest(w, initialState(w), hi + 14);
   budget.left -= naive.work;
   // Any difficulty at all needs some player to miss par, so par must sit
@@ -1017,21 +1030,25 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   // evidence: an exhausted state budget leaves relevance unproven and rejects
   // this candidate.
   const order = [...p.mutations].sort((a, b) => Number(b === 'DECAY' || b === 'INFECTION') - Number(a === 'DECAY' || a === 'INFECTION'));
-  // Once one mutation fails, keep measuring the rest. This makes the report
-  // diagnostic for multi-mutation days instead of hiding every later ablation.
-  if (relevant) for (const m of order) {
-    const available = Math.max(1, Math.floor(budget.left));
-    const ablation = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available), res.path);
-    budget.left -= ablation.explored;
+  // Ablation removes one mutation at a time and checks whether the best route
+  // changes. Report this separately because it is often the longest stage.
+  if (relevant) {
+    onProgress?.({ phase: 'checking' });
+    for (const m of order) {
+      const available = Math.max(1, Math.floor(budget.left));
+      const ablation = checkMutationImpact(p, m, res.par, Math.min(ABLATION_MAX_STATES, available), res.path);
+      budget.left -= ablation.explored;
 
-    const impact: MutationImpact = ablation;
-    mutationImpacts.push({ mutation: m, impact });
-    if (impact.status !== 'matters') {
-      relevant = false;
-      if (m === 'DECAY' && impact.status === 'irrelevant') decayFlat = true;
+      const impact: MutationImpact = ablation;
+      mutationImpacts.push({ mutation: m, impact });
+      if (impact.status !== 'matters') {
+        relevant = false;
+        if (m === 'DECAY' && impact.status === 'irrelevant') decayFlat = true;
+      }
     }
   }
 
+  onProgress?.({ phase: 'verifying' });
   const target = (lo + hi) / 2;
   // In order: par in range, every mutation matters, hard enough, then a
   // bigger gap (up to a point) and a par near the middle of the range.
@@ -1225,7 +1242,15 @@ function atLeast(a: number[], b: number[]): boolean {
 
 export const climbStats = { steps: 0, accepted: 0, budgetAtStart: 0, startSlack: 0, endSlack: 0, maxSlackSeen: 0 };
 
-function climb(start: Scored, tier: Tier, mutations: readonly MutationId[], budget: Budget, rng: SeededRng, steps: number): Scored {
+function climb(
+  start: Scored,
+  tier: Tier,
+  mutations: readonly MutationId[],
+  budget: Budget,
+  rng: SeededRng,
+  steps: number,
+  onProgress?: (progress: GenerationProgress) => void
+): Scored {
   climbStats.steps = 0;
   climbStats.accepted = 0;
   climbStats.budgetAtStart = budget.left;
@@ -1247,7 +1272,7 @@ function climb(start: Scored, tier: Tier, mutations: readonly MutationId[], budg
     const q = perturb(cur.puzzle, rng, path);
     if (!q) continue;
     climbStats.steps++;
-    const sc = evaluate(q, tier, budget, null, true);
+    const sc = evaluate(q, tier, budget, null, true, 45_000, onProgress);
     if (!sc) continue;
     climbStats.maxSlackSeen = Math.max(climbStats.maxSlackSeen, sc.slack);
     // Ties are accepted so the search can cross flat ground.
@@ -1350,6 +1375,8 @@ export type GenerateOptions = {
   stateBudget?: number;
   /** Optional unique seed for non-daily puzzle streams. */
   seed?: string;
+  /** Reports real work stages to an optional UI or worker observer. */
+  onProgress?: (progress: GenerationProgress) => void;
 };
 
 export type GenerateReport = {
@@ -1468,7 +1495,12 @@ const INFINITE_WEEKDAY: Record<TierId, number> = {
   expert: 6,
   anomaly: 0
 };
-export function generateInfinitePuzzle(tier: TierId, sequence: number, randomSeed: string): Puzzle {
+export function generateInfinitePuzzle(
+  tier: TierId,
+  sequence: number,
+  randomSeed: string,
+  onProgress?: (progress: GenerationProgress) => void
+): Puzzle {
   const today = todayKey();
   const targetWeekday = INFINITE_WEEKDAY[tier];
   const weekdayOffset = (targetWeekday - weekdayOf(today) + 7) % 7;
@@ -1477,7 +1509,7 @@ export function generateInfinitePuzzle(tier: TierId, sequence: number, randomSee
   const seed = `mutator:infinite:${tier}:${dateKey}:${randomSeed}`;
   const plan = dayPlan(dateKey);
   const pick = new SeededRng(`${seed}:mutation`).pick(plan.candidates);
-  const puzzle = generatePuzzle(dateKey, { pick, seed });
+  const puzzle = generatePuzzle(dateKey, { pick, seed, onProgress });
   // Infinite Mode does not use the daily community ballot.
   puzzle.communityPick = null;
   return puzzle;
@@ -1485,11 +1517,13 @@ export function generateInfinitePuzzle(tier: TierId, sequence: number, randomSee
 
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
+  opts.onProgress?.({ phase: 'verifying' });
   // Difficulty and mutation relevance are quality goals, not publication
   // gates. A playable, engine-verified fallback must always be preferred over
   // refusing to serve the day's puzzle.
   if (hasVerifiedSolution(report.puzzle)) return report.puzzle;
 
+  opts.onProgress?.({ phase: 'building' });
   const rescue = buildSafetyNetPuzzle(
     dateKey,
     dayPlan(dateKey),
@@ -1540,13 +1574,14 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   let attempt = 0;
   // The search stops with some budget left over for climbing.
   for (; attempt < maxAttempts && budget.left > startBudget * 0.45; attempt++) {
+    opts.onProgress?.({ phase: 'building', attempt: attempt + 1, maxAttempts });
     const board = buildBoard(dateKey, plan, mutations, communityPick, seed, attempt);
     if (!board) continue;
     if (mutations.includes('DECAY') && !placeCracks(board, plan.tier, new SeededRng(`${seed}:cracks:${attempt}`), budget)) continue;
-    let scored = evaluate(board, plan.tier, budget, best);
+    let scored = evaluate(board, plan.tier, budget, best, false, 45_000, opts.onProgress);
     for (let round = 0; round < 3 && scored && scored.decayFlat && budget.left > 0; round++) {
       if (!deepenCracks(board)) break;
-      scored = evaluate(board, plan.tier, budget, best);
+      scored = evaluate(board, plan.tier, budget, best, false, 45_000, opts.onProgress);
     }
     if (!scored) continue;
     if (!best || scored.score > best.score) best = scored;
@@ -1576,7 +1611,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     for (let k = 0; k < starts.length && budget.left > 0; k++) {
       const share: Budget = { left: Math.floor(budget.left / (starts.length - k)) };
       const before = share.left;
-      const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, 60);
+      const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, 60, opts.onProgress);
       budget.left -= before - share.left;
       if (top.score > best.score) best = top;
       if (top.relevant && top.hard && top.inRange && top.puzzle.par >= 4 && (!bestVerified || top.score > bestVerified.score)) bestVerified = top;
@@ -1599,9 +1634,10 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
 
   // The emergency layout is not trusted by default. Run the same relevance
   // proof against it; production only accepts it when every mutation passes.
+  opts.onProgress?.({ phase: 'building' });
   const fb = fallbackPuzzle(dateKey, plan, mutations, communityPick, seed);
   const fallbackBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
-  const fallbackScored = evaluate(fb, plan.tier, fallbackBudget, null, false, 300_000);
+  const fallbackScored = evaluate(fb, plan.tier, fallbackBudget, null, false, 300_000, opts.onProgress);
   const fallbackStatesUsed = FALLBACK_VERIFICATION_BUDGET - fallbackBudget.left;
   if (fallbackScored?.relevant && fallbackScored.hard && fallbackScored.inRange) {
     return {
@@ -1635,6 +1671,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   // The authored emergency board can still be blocked by a difficult
   // combination of globally active rules. Switch to the verified safety-net
   // family, which keeps the complete mutation set whenever it can solve it.
+  opts.onProgress?.({ phase: 'verifying' });
   const safety = buildSafetyNetPuzzle(dateKey, plan, mutations, communityPick, seed);
   return {
     puzzle: safety,
