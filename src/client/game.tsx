@@ -192,10 +192,13 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   const { world, run, state } = game;
   const previews = useMemo(() => previewActions(world, state), [world, state]);
   const infiniteGenerationRef = useRef(0);
+  const dailySnapshotRef = useRef<{ puzzle: Puzzle; practice: boolean; lastResult: Result | null; sheet: SheetId } | null>(null);
 
   const loadInfinite = async (tier: TierId, index: number): Promise<void> => {
     if (generatingInfinite) return;
     const generationId = ++infiniteGenerationRef.current;
+    const enteringFromDaily = infinite === null;
+    if (enteringFromDaily) dailySnapshotRef.current = { puzzle, practice, lastResult, sheet };
     setGeneratingInfinite(true);
     setSheet(null);
     // Let the loading state paint before the generator starts its search.
@@ -215,6 +218,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
       setReplaying(false);
     } catch (e) {
       if (generationId === infiniteGenerationRef.current) {
+        if (enteringFromDaily) dailySnapshotRef.current = null;
         showToast(e instanceof Error ? e.message : 'Could not generate an Infinite Mode puzzle.');
       }
     } finally {
@@ -224,17 +228,19 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
 
   const returnToDaily = (): void => {
     infiniteGenerationRef.current++;
+    const daily = dailySnapshotRef.current;
+    dailySnapshotRef.current = null;
     setInfinite(null);
-    setPuzzle(initial.puzzle);
-    setPractice(!!initial.result);
-    setLastResult(initial.result);
+    setPuzzle(daily?.puzzle ?? initial.puzzle);
+    setPractice(daily?.practice ?? !!initial.result);
+    setLastResult(daily ? daily.lastResult : initial.result);
     setInfiniteResult(null);
     setGeneratingInfinite(false);
     setExpandedMutation(null);
     setFocus(null);
     setInfo(null);
     setReplaying(false);
-    setSheet(initial.result ? 'result' : null);
+    setSheet(daily ? daily.sheet : initial.result ? 'result' : null);
   };
 
   const act = useCallback(
@@ -258,13 +264,13 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   );
 
   const undo = useCallback(() => {
-    if (replaying) return;
+    if (replaying || generatingInfinite) return;
     if (game.undo()) play('undo');
-  }, [game, replaying]);
+  }, [game, replaying, generatingInfinite]);
   const restart = useCallback(() => {
-    if (replaying) return;
+    if (replaying || generatingInfinite) return;
     if (game.restart()) play('undo');
-  }, [game, replaying]);
+  }, [game, replaying, generatingInfinite]);
 
   // Keyboard.
   useEffect(() => {
