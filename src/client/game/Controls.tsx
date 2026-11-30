@@ -11,6 +11,7 @@ type Props = {
   previews: Preview[];
   canUndo: boolean;
   disabled: boolean;
+  restartDisabled: boolean;
   onAction: (a: Action) => void;
   onUndo: () => void;
   onRestart: () => void;
@@ -25,7 +26,7 @@ function towable(s: GameState): boolean {
 
 const NAMES: Record<Action, string> = { U: 'Up', R: 'Right', D: 'Down', L: 'Left', W: 'Hold' };
 
-export function Controls({ world, state, previews, canUndo, disabled, onAction, onUndo, onRestart, onFocus }: Props) {
+export function Controls({ world, state, previews, canUndo, disabled, restartDisabled, onAction, onUndo, onRestart, onFocus }: Props) {
   const rot = world.has.ROTORS === true ? state.pendingRot : 0;
   const surge = world.has.OVERCLOCK === true && isOverclock(state.turn);
   const ghost = world.has.PHASE_SHIFT === true && isPhaseShift(state.turn);
@@ -86,7 +87,7 @@ export function Controls({ world, state, previews, canUndo, disabled, onAction, 
           <UndoGlyph />
           <span>Undo</span>
         </button>
-        <button type="button" className="ghost-btn" onClick={onRestart} disabled={!canUndo || disabled} aria-label="Restart from the beginning">
+        <button type="button" className="ghost-btn" onClick={onRestart} disabled={!canUndo || restartDisabled} aria-label="Restart from the beginning">
           <RestartGlyph />
           <span>Restart</span>
         </button>
