@@ -11,10 +11,10 @@ import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
-import { difficultyScore, naiveBest, naivePath } from './difficulty.ts';
+import { difficultyOf, difficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
-import type { Action, Coord, Dir, MutationId, Puzzle, TierId } from './types.ts';
+import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
 export const GENERATOR_VERSION = 8;
@@ -1483,17 +1483,17 @@ function transformSafetyPuzzle(source: Puzzle, turns: number, mirror: boolean): 
   puzzle.vents = mapDirectional(puzzle.vents);
   puzzle.phaseTiles = puzzle.phaseTiles.map((item) => ({ ...mapCoord(item), layer: item.layer }));
   puzzle.pursuerStart = puzzle.pursuerStart ? mapCoord(puzzle.pursuerStart) : null;
-  puzzle.crates = puzzle.crates?.map(mapCoord);
-  puzzle.springs = puzzle.springs?.map(mapCoord);
-  puzzle.paintPads = puzzle.paintPads?.map((item) => ({ ...mapCoord(item), color: item.color }));
-  puzzle.paintGates = puzzle.paintGates?.map((item) => ({ ...mapCoord(item), color: item.color }));
-  puzzle.keys = puzzle.keys?.map(mapCoord);
-  puzzle.locks = puzzle.locks?.map(mapCoord);
-  puzzle.mud = puzzle.mud?.map(mapCoord);
-  puzzle.hatches = puzzle.hatches?.map(mapCoord);
-  puzzle.shuttles = puzzle.shuttles?.map(mapCoords);
-  puzzle.chargers = puzzle.chargers?.map(mapCoord);
-  puzzle.lasers = puzzle.lasers?.map((item) => ({ ...mapCoord(item), dir: mapDir(item.dir) }));
+  if (puzzle.crates) puzzle.crates = mapCoords(puzzle.crates);
+  if (puzzle.springs) puzzle.springs = mapCoords(puzzle.springs);
+  if (puzzle.paintPads) puzzle.paintPads = puzzle.paintPads.map((item) => ({ ...mapCoord(item), color: item.color }));
+  if (puzzle.paintGates) puzzle.paintGates = puzzle.paintGates.map((item) => ({ ...mapCoord(item), color: item.color }));
+  if (puzzle.keys) puzzle.keys = mapCoords(puzzle.keys);
+  if (puzzle.locks) puzzle.locks = mapCoords(puzzle.locks);
+  if (puzzle.mud) puzzle.mud = mapCoords(puzzle.mud);
+  if (puzzle.hatches) puzzle.hatches = mapCoords(puzzle.hatches);
+  if (puzzle.shuttles) puzzle.shuttles = puzzle.shuttles.map(mapCoords);
+  if (puzzle.chargers) puzzle.chargers = mapCoords(puzzle.chargers);
+  if (puzzle.lasers) puzzle.lasers = mapDirectional(puzzle.lasers);
   puzzle.droneStart = puzzle.droneStart ? mapCoord(puzzle.droneStart) : null;
   puzzle.echoStart = puzzle.echoStart ? mapCoord(puzzle.echoStart) : null;
   if (puzzle.rotors) {
@@ -1507,16 +1507,16 @@ function transformSafetyPuzzle(source: Puzzle, turns: number, mirror: boolean): 
     let origin = puzzle.beam.axis === 'row'
       ? { r: puzzle.beam.start, c: 0 }
       : { r: 0, c: puzzle.beam.start };
-    let vector = puzzle.beam.axis === 'row'
+    let vector: { dr: -1 | 0 | 1; dc: -1 | 0 | 1 } = puzzle.beam.axis === 'row'
       ? { dr: puzzle.beam.step, dc: 0 }
       : { dr: 0, dc: puzzle.beam.step };
     if (mirror) {
       origin = { r: origin.r, c: N - 1 - origin.c };
-      vector = { dr: vector.dr, dc: -vector.dc };
+      vector = { dr: vector.dr, dc: (-vector.dc) as -1 | 0 | 1 };
     }
     for (let i = 0; i < turns; i++) {
       origin = { r: origin.c, c: N - 1 - origin.r };
-      vector = { dr: vector.dc, dc: -vector.dr };
+      vector = { dr: vector.dc, dc: (-vector.dr) as -1 | 0 | 1 };
     }
     const axis = vector.dr !== 0 ? 'row' : 'col';
     puzzle.beam = {
@@ -1631,9 +1631,25 @@ export function buildSafetyNetPuzzle(
   pick: MutationId | null,
   seed = dateKey + ':v' + BOARD_SEED_VERSION + ':safety'
 ): Puzzle {
-  const keptPick = pick && mutations.includes(pick) ? pick : pick ?? mutations[0] ?? null;
-  const sets: MutationId[][] = [Array.from(new Set(mutations))];
-  if (keptPick && !sets.some((set) => set.length === 1 && set[0] === keptPick)) sets.push([keptPick]);
+  const completeMutations = Array.from(new Set(mutations));
+  // A catalyst is not a playable mutation by itself. Preserve the same host
+  // invariant here as in generateWithReport(), including direct test callers.
+  for (const catalyst of [...completeMutations]) {
+    const hosts = MUTATIONS[catalyst]?.hosts;
+    if (hosts && !completeMutations.some((mutation) => hosts.includes(mutation))) {
+      completeMutations.push(new SeededRng(seed + ':host:' + catalyst).pick(hosts));
+    }
+  }
+  const keptPick = pick && completeMutations.includes(pick) ? pick : pick ?? completeMutations[0] ?? null;
+  const sets: MutationId[][] = [completeMutations];
+  if (keptPick && !sets.some((set) => set.length === 1 && set[0] === keptPick)) {
+    const pickOnly = [keptPick];
+    const hosts = MUTATIONS[keptPick]?.hosts;
+    if (hosts && !pickOnly.some((mutation) => hosts.includes(mutation))) {
+      pickOnly.push(new SeededRng(seed + ':host:' + keptPick).pick(hosts));
+    }
+    sets.push(pickOnly);
+  }
   if (!sets.some((set) => set.length === 0)) sets.push([]);
 
   const wallTargets = [11, 10, 9, 8, 7, 6, 6, 5] as const;
