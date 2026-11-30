@@ -114,7 +114,7 @@ export function MutationInteraction({ mutations, compact = false }: { mutations:
 
   return (
     <aside className={`interaction-card${compact ? ' compact' : ''}`} aria-label="Today's mutation interaction">
-      <p className="interaction-kicker">{featured ? "TODAY'S MUTATION INTERACTION" : "TODAY'S MUTATIONS"}</p>
+      <p className="interaction-kicker">{featured ? "MUTATION INTERACTION" : "ACTIVE MUTATIONS"}</p>
       <p className="interaction-pair">{title}</p>
       <p className="interaction-copy">{copy}</p>
     </aside>
