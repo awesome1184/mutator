@@ -38,6 +38,10 @@ function requestedDate(): string | undefined {
   return q ?? undefined;
 }
 
+function infiniteSeed(): string {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+}
+
 function buzz(pattern: number | number[]): void {
   try {
     navigator.vibrate?.(pattern);
@@ -205,7 +209,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
     await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
     try {
       const { generateInfinitePuzzle } = await import('../shared/engine/generator.ts');
-      const nextPuzzle = generateInfinitePuzzle(tier, index);
+      const nextPuzzle = generateInfinitePuzzle(tier, index, infiniteSeed());
       if (generationId !== infiniteGenerationRef.current) return;
       setInfinite({ tier, index });
       setPuzzle(nextPuzzle);
