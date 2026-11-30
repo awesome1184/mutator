@@ -6,6 +6,7 @@
 // A deterministic playability fallback protects publication when quality search fails.
 
 import { CELLS, DIRS, N, chebyshev, colOf, idx, manhattan, parseActions, ringOf, rowOf, stepIdx, toCoord, toIdx } from './grid.ts';
+import { addDays, todayKey, weekdayOf } from './date.ts';
 import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
@@ -13,7 +14,7 @@ import { initialState, replay } from './sim.ts';
 import { difficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
-import type { Action, Coord, Dir, MutationId, Puzzle } from './types.ts';
+import type { Action, Coord, Dir, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
 export const GENERATOR_VERSION = 8;
@@ -1347,6 +1348,8 @@ export type GenerateOptions = {
   mutations?: MutationId[];
   maxAttempts?: number;
   stateBudget?: number;
+  /** Optional unique seed for non-daily puzzle streams. */
+  seed?: string;
 };
 
 export type GenerateReport = {
@@ -1452,6 +1455,33 @@ export function buildSafetyNetPuzzle(
   throw new Error(`Safety-net invariant failed for ${dateKey} (${keptPick ?? 'no community pick'})`);
 }
 
+/**
+ * Generate an unranked, random puzzle at a selected daily difficulty.
+ * The synthetic date selects the same tier profile used by the daily schedule;
+ * the independent seed makes each Infinite Mode plate a fresh board.
+ */
+const INFINITE_WEEKDAY: Record<TierId, number> = {
+  warmup: 1,
+  standard: 2,
+  tricky: 3,
+  hard: 5,
+  expert: 6,
+  anomaly: 0
+};
+let infiniteSeedCounter = 0;
+
+export function generateInfinitePuzzle(tier: TierId, sequence: number): Puzzle {
+  const today = todayKey();
+  const targetWeekday = INFINITE_WEEKDAY[tier];
+  const weekdayOffset = (targetWeekday - weekdayOf(today) + 7) % 7;
+  const week = Math.max(1, Math.floor(sequence));
+  const dateKey = addDays(today, weekdayOffset + week * 7);
+  const seed = `mutator:infinite:${tier}:${dateKey}:${Date.now()}:${++infiniteSeedCounter}:${Math.random().toString(36).slice(2)}`;
+  const plan = dayPlan(dateKey);
+  const pick = new SeededRng(`${seed}:mutation`).pick(plan.candidates);
+  return generatePuzzle(dateKey, { pick, seed });
+}
+
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
   // Difficulty and mutation relevance are quality goals, not publication
@@ -1496,7 +1526,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     mutations = mutations.filter((m) => m !== 'SKITTISH_CELLS');
   }
 
-  const seed = `${dateKey}:v${BOARD_SEED_VERSION}:${mutations.join('+')}`;
+  const seed = opts.seed ?? `${dateKey}:v${BOARD_SEED_VERSION}:${mutations.join('+')}`;
   const maxAttempts = opts.maxAttempts ?? 120;
   // A fixed state budget (not a clock) keeps generation deterministic.
   const budget: Budget = { left: opts.stateBudget ?? 2_000_000 };
