@@ -1317,6 +1317,19 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
       { r: 5, c: 3 }
     ];
   }
+  // This trio needs three interacting systems, not three labels on an open
+  // board: leave the flooded starting edge, cross the magnetic choke point,
+  // then herd the two moving cells on the far side.
+  if (has('SKITTISH_CELLS') && has('MAGNETISM') && has('FLOOD') && !has('PORTALS')) {
+    p.start = { r: 3, c: 0 };
+    p.cells = [
+      { r: 1, c: 5 },
+      { r: 5, c: 5 }
+    ];
+    p.exit = { r: 3, c: 6 };
+    p.grid[1] = p.grid[1].slice(0, 5) + '.' + p.grid[1].slice(6);
+    p.grid[5] = p.grid[5].slice(0, 5) + '.' + p.grid[5].slice(6);
+  }
   if (has('ORBITAL_CELLS')) {
     if (has('MAGNETIC_CELLS')) {
       p.orbits = has('TETHER_PYLON')
@@ -1395,7 +1408,10 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
   }
   if (has('CRYO_SLICK')) p.ice = [{ r: 2, c: 4 }, { r: 2, c: 5 }, { r: 4, c: 1 }];
   if (has('MAGNETISM')) {
-    p.magnets = [{ r: 1, c: 1 }];
+    p.magnets =
+      has('SKITTISH_CELLS') && has('FLOOD') && !has('PORTALS')
+        ? [{ r: 3, c: 3 }]
+        : [{ r: 1, c: 1 }];
   }
   if (has('TURNTABLES')) p.turntables = [{ r: 3, c: 3 }];
   if (has('TETHER_PYLON')) p.tether = { r: 3, c: 3 };
@@ -1429,10 +1445,11 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
   if (has('ECHO')) p.echoStart = { r: 6, c: 0 };
   if (has('PULSE_BEAM')) p.beam = { axis: 'col', start: 0, step: 1 };
   if (has('FLOOD')) {
-    // Keep the exit outside the two-line flood front. The old top-edge setup
-    // flooded the top-corner objective before it could be collected.
-    p.flood = { edge: 'R' };
-    p.exit = { r: 3, c: 4 };
+    // The moving-cell + magnet combination uses the flood to close the
+    // starting side after the courier has crossed the central pylon.
+    const skittishMagnetic = has('SKITTISH_CELLS') && has('MAGNETISM') && !has('PORTALS');
+    p.flood = { edge: skittishMagnetic ? 'L' : 'R' };
+    if (!skittishMagnetic) p.exit = { r: 3, c: 4 };
   }
   return p;
 }
@@ -1664,10 +1681,13 @@ function addSafetyMaze(
     for (const slot of ringOf(toIdx(hub))) reserved[slot] = 1;
   }
 
-  // Put one or more objectives in small single-entry pockets. This prevents
-  // the fallback from becoming three obvious straight walks to the targets.
+  // Put stationary objectives in small single-entry pockets. Moving cells
+  // must retain escape routes; penning a Skittish Cell makes it trivial to trap.
   let pocketsAdded = 0;
-  const targets = rng.shuffle([...puzzle.cells, puzzle.exit]);
+  const pocketTargets = puzzle.mutations.includes('SKITTISH_CELLS')
+    ? [puzzle.exit]
+    : [...puzzle.cells, puzzle.exit];
+  const targets = rng.shuffle(pocketTargets);
   for (const target of targets) {
     const neighbours = DIR_LIST.map((dir) => stepIdx(toIdx(target), dir)).filter((i) => i >= 0);
     if (neighbours.length < 3) continue;
