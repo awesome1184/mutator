@@ -1,67 +1,15 @@
-import { useState } from 'react';
 import { ALL_MUTATIONS, MUTATIONS } from '../../shared/engine/mutations.ts';
 import type { MutationId, Puzzle } from '../../shared/engine/types.ts';
 import { DIR_ARROW } from '../../shared/engine/grid.ts';
 import { interactionNotes } from '../../shared/engine/interactions.ts';
 import { Tape } from './Tape.tsx';
 
-const LESSONS = [
-  {
-    title: 'Move around the board',
-    body: 'Tap a well next to the Courier, swipe the board, or use the arrow keys or WASD. Every valid move advances the board.'
-  },
-  {
-    title: 'Collect both energy cells',
-    body: 'Move onto each yellow cell to collect it. Some daily mutations make cells move, flee, or push and pull you.'
-  },
-  {
-    title: 'Unlock the exit',
-    body: 'Once you have both cells, the exit opens. Reach it to finish the puzzle. Par is the fewest moves possible.'
-  },
-  {
-    title: 'Check today’s mutations',
-    body: 'The coloured tapes above the board show today’s extra rules. Tap a tape for its summary, and use the forecast to see timed changes coming.'
-  }
-] as const;
-
-function Tutorial({ onDone }: { onDone: () => void }) {
-  const [step, setStep] = useState(0);
-  const lesson = LESSONS[step] ?? LESSONS[0];
-
-  return (
-    <section className="tutorial" aria-label="MUTATOR tutorial">
-      <div className="tutorial-top">
-        <p className="tutorial-count">QUICK START · {String(step + 1).padStart(2, '0')} / {LESSONS.length}</p>
-        <div className="tutorial-progress" aria-hidden="true">
-          {LESSONS.map((item, i) => <span key={item.title} className={i <= step ? 'active' : undefined} />)}
-        </div>
-      </div>
-      <h4>{lesson.title}</h4>
-      <p>{lesson.body}</p>
-      <div className="tutorial-actions">
-        <button type="button" className="link-btn" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0}>
-          Back
-        </button>
-        <button type="button" className="btn" onClick={() => step === LESSONS.length - 1 ? onDone() : setStep((s) => Math.min(LESSONS.length - 1, s + 1))}>
-          {step === LESSONS.length - 1 ? 'Start playing' : 'Next'}
-        </button>
-        {step < LESSONS.length - 1 && (
-          <button type="button" className="link-btn tutorial-skip" onClick={onDone}>Skip</button>
-        )}
-      </div>
-    </section>
-  );
-}
-
-export function Rules({ puzzle, seen, onClose, ranked = true }: { puzzle: Puzzle; seen: MutationId[]; onClose: () => void; ranked?: boolean }) {
+export function Rules({ puzzle, seen, ranked = true }: { puzzle: Puzzle; seen: MutationId[]; ranked?: boolean }) {
   const notes = interactionNotes(puzzle.mutations);
 
   return (
     <div className="rules">
       <p className="lede">Collect two energy cells, then reach the exit. Every plate mixes in a different set of rules.</p>
-
-      <h3>Tutorial</h3>
-      <Tutorial onDone={onClose} />
 
       <h3>Today’s rules</h3>
       {puzzle.mutations.map((id, k) => (
