@@ -407,10 +407,26 @@ export function buildBoard(
   };
   const farSide = (i: number): boolean => startSide === 0 || b.sideOf(i) === -startSide;
   const nearSide = (i: number): boolean => startSide === 0 || b.sideOf(i) === startSide;
-  // Pockets add a second errand, which is too long for a warm-up.
-  const pocketOdds = tier.id === 'warmup' ? 0 : tier.id === 'standard' ? 0.35 : 0.65;
+  // Warm-ups still need one deliberate detour; the mutation stays simple, but
+  // a target tucked into a one-entry pocket forces the player to plan the order.
+  const pocketOdds = tier.id === 'warmup' ? 0.3 : tier.id === 'standard' ? 0.35 : 0.65;
   // The pocket goes round the exit, or round a cell on the far side.
   const pocketTarget = (): number => (rng.next() < 0.5 ? exit : [cellA, cellB].find((c) => farSide(c)) ?? exit);
+
+  // A single-mutation Monday has no second rule to combine with. Give it a
+  // spatial decision instead: one objective is tucked behind a single entrance.
+  // Wraparound is excluded because edge exits change the pocket geometry.
+  if (tier.id === 'warmup' && !has('PAINT') && !has('KEYS') && !has('WRAPAROUND')) {
+    const targets = rng.shuffle([...new Set([pocketTarget(), exit, ...[cellA, cellB].filter(farSide)])]);
+    let pocketed = false;
+    for (const target of targets) {
+      if (pocket(target) >= 0) {
+        pocketed = true;
+        break;
+      }
+    }
+    if (!pocketed) return null;
+  }
 
   // Every free gap in the divider gets a barrier or a lock, so the far side
   // has to be earned. Gaps are shared out when both mutations are active.
@@ -969,7 +985,7 @@ function evaluate(p: Puzzle, tier: Tier, budget: Budget, best: Scored | null, cl
   for (const evs of trace.events) {
     for (const e of evs) kinds.add(e.t === 'move' ? `move:${e.kind}` : e.t);
   }
-  let relevant = inRange && (hard || !climb);
+  let relevant = inRange && hard;
   let decayFlat = false;
   const mutationImpacts: { mutation: MutationId; impact: MutationImpact }[] = [];
   // Check every active mutation independently. Only a completed ablation is
@@ -1290,7 +1306,7 @@ export type GenerateReport = {
 
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
-  if (!report.relevant || report.puzzle.par < 4) {
+  if (!report.relevant || !report.hard || report.puzzle.par < 4) {
     throw new Error(
       `No mutation-relevant puzzle could be generated for ${dateKey}; refusing to publish an unverified ${report.fallback ? 'fallback' : 'candidate'}. Diagnostics: ${JSON.stringify(report.diagnostics ?? null)}`
     );
@@ -1346,7 +1362,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     if (!scored) continue;
     if (!best || scored.score > best.score) best = scored;
     if (scored.mutationImpacts.length && (!bestChecked || scored.score > bestChecked.score)) bestChecked = scored;
-    if (scored.relevant && scored.puzzle.par >= 4 && (!bestVerified || scored.score > bestVerified.score)) bestVerified = scored;
+    if (scored.relevant && scored.hard && scored.puzzle.par >= 4 && (!bestVerified || scored.score > bestVerified.score)) bestVerified = scored;
     if (scored.inRange) found.push(scored);
     if (scored.relevant && scored.hard && scored.inRange) {
       acceptedCount++;

@@ -25,7 +25,7 @@ export type Tier = {
 };
 
 export const TIERS: Record<number, Tier> = {
-  1: { id: 'warmup', label: 'Warm-up', slots: 1, par: [6, 11], walls: [3, 6], difficulty: 3, maxDifficulty: 10 },
+  1: { id: 'warmup', label: 'Warm-up', slots: 1, par: [6, 12], walls: [4, 7], difficulty: 4, maxDifficulty: 12 },
   2: { id: 'standard', label: 'Standard', slots: 2, par: [8, 13], walls: [2, 5], difficulty: 5, maxDifficulty: 14 },
   3: { id: 'tricky', label: 'Tricky', slots: 2, par: [9, 15], walls: [3, 6], difficulty: 7 },
   4: { id: 'tricky', label: 'Tricky', slots: 2, par: [10, 16], walls: [3, 6], difficulty: 8 },
