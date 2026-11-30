@@ -249,8 +249,10 @@ export function buildBoard(
   const start = claim(b, (i) => inZone(i) && notGap(i));
   if (start < 0) return null;
   const startSide = b.sideOf(start);
-  // Harder days spread the objectives further apart.
-  const spread = tether >= 0 ? 3 : tier.par[0] >= 12 ? 5 : tier.par[0] >= 10 ? 4 : 3;
+  // Wednesday's Tricky tier starts separating objectives more aggressively.
+  // Tether compresses the usable area, but still allows a four-step spread.
+  const baseSpread = tier.par[0] >= 12 ? 5 : tier.par[0] >= 9 ? 4 : 3;
+  const spread = tether >= 0 ? Math.min(4, baseSpread) : baseSpread;
   const cellA = claim(b, (i) => inZone(i) && notGap(i) && manhattan(i, start) >= spread);
   if (cellA < 0) return null;
   const cellB = claim(b, (i) => inZone(i) && notGap(i) && manhattan(i, start) >= 3 && manhattan(i, cellA) >= spread);
@@ -409,11 +411,15 @@ export function buildBoard(
   const nearSide = (i: number): boolean => startSide === 0 || b.sideOf(i) === startSide;
   // Pockets are a modest detour on other early-week boards. Mondays always
   // receive one deliberate objective detour because they have only one rule.
-  const pocketOdds = tier.id === 'warmup' ? 0.3 : tier.id === 'standard' ? 0.35 : 0.65;
+  const pocketOdds = tier.id === 'warmup' ? 0.3 : tier.id === 'standard' ? 0.35 : 0.8;
   // The pocket goes round the exit, or round a cell on the far side.
   const pocketTarget = (): number => (rng.next() < 0.5 ? exit : [cellA, cellB].find((c) => farSide(c)) ?? exit);
+  // A deliberate dead-end objective is part of the Tricky-tier experience,
+  // not merely a chance side effect of Paint or Keys. It forces a route out
+  // and back through a single entrance instead of making the board look busy.
+  const wantsObjectiveDetour = tier.id === 'warmup' || rng.next() < pocketOdds;
 
-  if (tier.id === 'warmup' && !has('PAINT') && !has('KEYS') && !has('WRAPAROUND')) {
+  if (wantsObjectiveDetour && !has('PAINT') && !has('KEYS') && !has('WRAPAROUND')) {
     const targets = rng.shuffle([...new Set([pocketTarget(), exit, cellA, cellB])]);
     let pocketed = false;
     for (const target of targets) {
@@ -1514,7 +1520,10 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     if (!scored) continue;
     if (!best || scored.score > best.score) best = scored;
     if (scored.mutationImpacts.length && (!bestChecked || scored.score > bestChecked.score)) bestChecked = scored;
-    if (scored.relevant && (scored.hard || plan.tier.id !== 'warmup') && scored.puzzle.par >= 4 && (!bestVerified || scored.score > bestVerified.score)) bestVerified = scored;
+    // A relevant but easy board is not an acceptable daily puzzle. Keep it
+    // available for climbing, but only publish it as verified quality when
+    // it actually meets the tier's difficulty floor.
+    if (scored.relevant && scored.hard && scored.inRange && scored.puzzle.par >= 4 && (!bestVerified || scored.score > bestVerified.score)) bestVerified = scored;
     if (scored.inRange) found.push(scored);
     if (scored.relevant && scored.hard && scored.inRange) {
       acceptedCount++;
@@ -1539,7 +1548,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, 60);
       budget.left -= before - share.left;
       if (top.score > best.score) best = top;
-      if (top.relevant && top.puzzle.par >= 4 && (!bestVerified || top.score > bestVerified.score)) bestVerified = top;
+      if (top.relevant && top.hard && top.inRange && top.puzzle.par >= 4 && (!bestVerified || top.score > bestVerified.score)) bestVerified = top;
       if (best.relevant && best.hard && best.inRange) break;
     }
   }
@@ -1563,7 +1572,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   const fallbackBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
   const fallbackScored = evaluate(fb, plan.tier, fallbackBudget, null, false, 300_000);
   const fallbackStatesUsed = FALLBACK_VERIFICATION_BUDGET - fallbackBudget.left;
-  if (fallbackScored) {
+  if (fallbackScored?.relevant && fallbackScored.hard && fallbackScored.inRange) {
     return {
       puzzle: fb,
       relevant: fallbackScored.relevant,
