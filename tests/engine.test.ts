@@ -42,28 +42,11 @@ test('the same date always produces the same puzzle and reports every Par ablati
     );
     for (const { mutation, impact } of report.mutationImpacts) {
       assert.equal(impact.status, 'matters', `${d}: ${mutation} did not pass its ablation`);
-      if (impact.evidence === 'par') {
-        assert.ok(
-          impact.parWithout === null || impact.parWithout < report.puzzle.par,
-          `${d}: ${mutation} did not change minimum Par`
-        );
-      } else {
-        assert.equal(mutation, 'ROTORS', `${d}: only Rotors may use route-only relevance evidence`);
-        const actions = parseActions(report.puzzle.solution ?? '') ?? [];
-        const trace = replay(compileWorld(report.puzzle), actions);
-        const rotorTwistConsumed = trace.events.some((events, i) =>
-          events.some((event) => event.t === 'rotor') &&
-          actions.slice(i + 1).some((action, offset) => {
-            const state = trace.states[i + 1 + offset];
-            return action !== 'W' && state !== undefined && state.pendingRot !== 0 && !state.stuck;
-          })
-        );
-        assert.ok(
-          rotorTwistConsumed,
-          `${d}: Rotors was accepted without a queued twist changing a later directional input`
-        );
-        assert.equal(impact.parWithout, report.puzzle.par, `${d}: route-only proof should disclose unchanged Par`);
-      }
+      assert.equal(impact.evidence, 'par', `${d}: ${mutation} has no Par-based relevance proof`);
+      assert.ok(
+        impact.parWithout === null || impact.parWithout < report.puzzle.par,
+        `${d}: ${mutation} did not change minimum Par`
+      );
     }
     assert.equal(JSON.stringify(report.puzzle), JSON.stringify(generatePuzzle(d)));
   }
@@ -141,6 +124,29 @@ test('mutation relevance uses the change in optimal par, not a route signature',
   assert.equal(full.par, 5);
   const impact = checkMutationImpact(p, 'WRAPAROUND', full.par, 10_000);
   assert.equal(impact.status, 'matters');
+});
+
+test('pursuer follows a shortest route, stops adjacent, and blocks the courier', () => {
+  const p = makePuzzle({
+    mutations: ['PURSUER'],
+    start: co(2, 2),
+    cells: [co(0, 0), co(6, 6)],
+    exit: co(2, 6),
+    pursuerStart: co(0, 2)
+  });
+  const w = compileWorld(p);
+  const start = initialState(w);
+  assert.equal(start.pursuer, at(0, 2));
+
+  const first = step(w, start, 'W');
+  assert.ok(first.ok);
+  assert.equal(first.state.pursuer, at(1, 2));
+  assert.ok(first.events.some((event) => event.t === 'pursuer' && event.from === at(0, 2) && event.to === at(1, 2)));
+  assert.equal(step(w, first.state, 'U').ok, false, 'the pursuer tile must block the courier');
+
+  const second = step(w, first.state, 'W');
+  assert.ok(second.ok);
+  assert.equal(second.state.pursuer, at(1, 2), 'the pursuer stops one tile away');
 });
 
 test('mutation relevance detects a mutation that leaves par unchanged', () => {
