@@ -411,7 +411,7 @@ export function buildBoard(
   const nearSide = (i: number): boolean => startSide === 0 || b.sideOf(i) === startSide;
   // Pockets are a modest detour on other early-week boards. Mondays always
   // receive one deliberate objective detour because they have only one rule.
-  const pocketOdds = tier.id === 'warmup' ? 0.3 : tier.id === 'standard' ? 0.35 : 0.8;
+  const pocketOdds = plan.weekday === 3 && !has('WRAPAROUND') ? 1 : tier.id === 'warmup' ? 0.3 : tier.id === 'standard' ? 0.35 : 0.8;
   // The pocket goes round the exit, or round a cell on the far side.
   const pocketTarget = (): number => (rng.next() < 0.5 ? exit : [cellA, cellB].find((c) => farSide(c)) ?? exit);
   // A deliberate dead-end objective is part of the Tricky-tier experience,
