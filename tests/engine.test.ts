@@ -585,16 +585,22 @@ test('mutation pools: never two mild mutations, and single-slot warm-ups avoid m
   }
 });
 
-test('Infinite Mode chooses seeded-random compatible mutations instead of the daily roster rotation', () => {
-  for (const slots of [1, 2, 3] as const) {
+test('Infinite Mode chooses seeded-random schedule-compatible mutations instead of its displayed day's roster', () => {
+  const plans = [
+    dayPlan('2026-11-30'),
+    dayPlan('2026-12-01'),
+    dayPlan('2026-12-06')
+  ];
+
+  for (const plan of plans) {
     const variants = new Set<string>();
     for (let i = 0; i < 48; i++) {
-      const seed = `infinite-mutation-test:${slots}:${i}`;
-      const mutations = randomInfiniteMutations(slots, seed);
-      assert.equal(mutations.length, slots, `expected ${slots} mutations for seed ${seed}`);
-      assert.equal(new Set(mutations).size, slots, `duplicate mutation for seed ${seed}`);
+      const seed = `infinite-mutation-test:${plan.tier.slots}:${i}`;
+      const mutations = randomInfiniteMutations(plan, seed);
+      assert.equal(mutations.length, plan.tier.slots, `wrong mutation count for seed ${seed}`);
+      assert.equal(new Set(mutations).size, plan.tier.slots, `duplicate mutation for seed ${seed}`);
       assert.ok(mutations.filter((mutation) => MUTATIONS[mutation].pool === 'mild').length <= 1);
-      if (slots === 1) assert.equal(MUTATIONS[mutations[0]!].pool, 'core');
+      if (plan.tier.slots === 1) assert.equal(MUTATIONS[mutations[0]!].pool, 'core');
 
       for (const mutation of mutations) {
         const meta = MUTATIONS[mutation];
@@ -607,9 +613,9 @@ test('Infinite Mode chooses seeded-random compatible mutations instead of the da
         }
       }
       variants.add([...mutations].sort().join('+'));
-      assert.deepEqual(randomInfiniteMutations(slots, seed), mutations, 'the same seed must reproduce the same set');
+      assert.deepEqual(randomInfiniteMutations(plan, seed), mutations, 'the same seed must reproduce the same set');
     }
-    assert.ok(variants.size > 1, `different seeds should produce different ${slots}-mutation sets`);
+    assert.ok(variants.size > 1, 'different seeds should produce different mutation sets');
   }
 });
 
