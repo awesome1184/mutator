@@ -1032,6 +1032,173 @@ button.tape:hover .tape-strip {
   gap: 8px;
 }
 
+.tutorial {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--plate-line);
+  border-left: 4px solid var(--marker);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.tutorial-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tutorial-count {
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.1em;
+}
+
+.tutorial-progress {
+  display: flex;
+  gap: 4px;
+  min-width: 76px;
+}
+
+.tutorial-progress span {
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--plate-line);
+}
+
+.tutorial-progress span.active {
+  background: var(--marker);
+}
+
+.tutorial h4 {
+  font-size: 18px;
+  font-weight: 850;
+  line-height: 1.2;
+}
+
+.tutorial > p:not(.tutorial-count) {
+  max-width: 54ch;
+  line-height: 1.5;
+}
+
+.tutorial-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 3px;
+}
+
+.tutorial-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tutorial-skip {
+  margin-left: auto;
+}
+
+.mutation-guide {
+  display: grid;
+  gap: 0;
+  list-style: none;
+}
+
+.mutation-guide li {
+  display: grid;
+  grid-template-columns: 4px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--plate-line);
+}
+
+.mutation-guide-ink {
+  width: 4px;
+  min-height: 34px;
+  border-radius: 4px;
+}
+
+.mutation-guide strong {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.mutation-guide p {
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.mutation-guide .got strong {
+  color: var(--ink);
+}
+
+.mutation-seen {
+  color: var(--marker);
+  font-weight: 900;
+}
+
+.advanced-rule {
+  display: grid;
+  gap: 5px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--plate-line);
+}
+
+.advanced-rule > strong {
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.advanced-rule .tip {
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.advanced-rule details,
+.advanced-order {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.advanced-rule summary,
+.advanced-order summary {
+  width: fit-content;
+  color: var(--marker);
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.advanced-rule details p {
+  padding-top: 6px;
+}
+
+.advanced-interactions {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  border-left: 3px solid #f2b200;
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.advanced-interactions h4 {
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.advanced-order {
+  padding-top: 8px;
+}
+
 .rule p {
   line-height: 1.5;
 }
