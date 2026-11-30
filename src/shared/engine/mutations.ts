@@ -54,7 +54,7 @@ export const ALL_MUTATIONS: readonly MutationId[] = [
   'INERTIA',
   'FLOOD',
   'PHASE_LAYERS',
-  'ROTORS',
+  'PURSUER',
   'WRAPAROUND',
   'SKITTISH_CELLS',
   'CRATES',
@@ -362,14 +362,14 @@ export const MUTATIONS: Record<MutationId, MutationMeta> = {
     pool: 'mild',
     timed: true
   },
-  ROTORS: {
-    id: 'ROTORS',
-    name: 'Rotors',
-    ink: '#00B3A4',
-    darkText: true,
-    short: 'Stepping on a rotor twists your next input by 90°.',
-    rule: 'Entering a rotor queues a 90° twist (clockwise or anticlockwise) for your next directional input. While it is queued, the pad arrows show where each press will really take you.',
-    tip: 'Press the direction that will rotate into the one you want.',
+  PURSUER: {
+    id: 'PURSUER',
+    name: 'Pursuer',
+    ink: '#F06A45',
+    darkText: false,
+    short: 'A sentinel advances toward you after every turn.',
+    rule: 'After each turn, the pursuer takes one step along a shortest open route toward you. It stops one tile away and never enters your tile. Walls, crates, gates, beams, floodwater, blight and other pieces block its path. It ignores floor devices while moving, but its position blocks your movement.',
+    tip: 'Use corners and moving barriers to make the pursuer take the long way around.',
     pool: 'core',
     timed: false
   },
