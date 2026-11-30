@@ -17,7 +17,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 8;
+export const GENERATOR_VERSION = 9;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
@@ -1298,6 +1298,16 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
     { r: 6, c: 3 }
   ];
   p.exit = { r: 3, c: 5 };
+  // Tether forbids walking beyond rows/columns 1–5. Keep every objective
+  // inside the zone so the rescue layout remains solvable under the rule.
+  if (has('TETHER_PYLON')) {
+    p.start = { r: 3, c: 1 };
+    p.cells = [
+      { r: 1, c: 3 },
+      { r: 5, c: 3 }
+    ];
+    p.exit = { r: 3, c: 5 };
+  }
   if (has('ORBITAL_CELLS')) {
     p.orbits = [
       [
