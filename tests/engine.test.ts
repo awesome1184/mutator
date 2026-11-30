@@ -152,7 +152,52 @@ test('the safety net solves every mutation alone and every scheduled ballot comb
     assert.ok(actions, `${date}: safety net has no route`);
     const result = replay(compileWorld(puzzle), actions);
     assert.ok(result.ok && result.solved, `${date}: safety net route does not solve (${mutations.join('+')})`);
-    assert.equal(result.solvedAt, puzzle.par, `${date}: safety net Par mismatch`);
+    assert.equal(result.solvedAt, puzzle.par, date + ': safety net Par mismatch');
+
+    const wallCount = puzzle.grid.reduce(
+      (total, row) => total + [...row].filter((tile) => tile === '#').length,
+      0
+    );
+    assert.ok(wallCount >= 5, date + ': safety net collapsed into an empty room (' + wallCount + ' walls)');
+
+    const fixtures: Record<string, boolean> = {
+      DECAY: puzzle.cracked.length > 0,
+      INFECTION: puzzle.blight.length > 0,
+      CONVEYOR: puzzle.conveyors.length > 0,
+      PORTALS: puzzle.portals.length >= 4,
+      PHASE_GATES: puzzle.gates.length > 0,
+      CRYO_SLICK: puzzle.ice.length > 0,
+      MAGNETISM: puzzle.magnets.length > 0,
+      MIRROR_DRONE: puzzle.droneStart !== null,
+      TURNTABLES: puzzle.turntables.length > 0,
+      TETHER_PYLON: puzzle.tether !== null,
+      BLAST_DOORS: puzzle.doors.length > 0 && puzzle.plates.length > 0,
+      REFLECTORS: puzzle.reflectors.length > 0,
+      ECHO: puzzle.echoStart !== null,
+      ONE_WAY_GATES: puzzle.oneWays.length > 0,
+      ORBITAL_CELLS: puzzle.orbits.length >= 2,
+      PULSE_BEAM: puzzle.beam !== null,
+      VENTILATION: puzzle.vents.length > 0,
+      FLOOD: puzzle.flood !== null,
+      PHASE_LAYERS: puzzle.phaseTiles.length > 0,
+      PURSUER: puzzle.pursuerStart !== null,
+      CRATES: (puzzle.crates?.length ?? 0) > 0,
+      SPRINGS: (puzzle.springs?.length ?? 0) > 0,
+      PAINT: (puzzle.paintPads?.length ?? 0) > 0 && (puzzle.paintGates?.length ?? 0) > 0,
+      KEYS: (puzzle.keys?.length ?? 0) > 0 && (puzzle.locks?.length ?? 0) > 0,
+      MUD: (puzzle.mud?.length ?? 0) > 0,
+      PUCKS: (puzzle.crates?.length ?? 0) > 0,
+      SHUTTLES: (puzzle.shuttles?.length ?? 0) > 0,
+      HATCHES: (puzzle.hatches?.length ?? 0) > 0,
+      LOW_CHARGE: (puzzle.chargers?.length ?? 0) > 0,
+      LASERS: (puzzle.lasers?.length ?? 0) > 0,
+      TOW: (puzzle.crates?.length ?? 0) > 0
+    };
+    for (const mutation of puzzle.mutations) {
+      if (mutation in fixtures) {
+        assert.equal(fixtures[mutation], true, date + ': ' + mutation + ' is listed without its board fixture');
+      }
+    }
     return puzzle;
   };
 
