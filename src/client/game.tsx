@@ -353,8 +353,11 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   }, [game, replaying, generatingInfinite]);
   const restart = useCallback(() => {
     if (replaying || generatingInfinite) return;
-    if (game.restart()) play('undo');
-  }, [game, replaying, generatingInfinite]);
+    if (game.restart()) {
+      if (infinite) setInfiniteResult(null);
+      play('undo');
+    }
+  }, [game, replaying, generatingInfinite, infinite]);
 
   // Keyboard.
   useEffect(() => {
@@ -642,6 +645,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           previews={previews}
           canUndo={run.route.length > 0}
           disabled={state.solved || replaying || submitting || generatingInfinite}
+          restartDisabled={(!infinite && state.solved) || replaying || submitting || generatingInfinite}
           onAction={act}
           onUndo={undo}
           onRestart={restart}
