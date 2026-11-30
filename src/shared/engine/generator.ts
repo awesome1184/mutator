@@ -1793,10 +1793,12 @@ export function buildSafetyNetPuzzle(
     // combinations need a different topology. Give Anomaly one additional
     // deterministic search using the same builder, solver, difficulty model,
     // and mutation-ablation proof as ordinary generation.
-    if (plan.tier.id === 'anomaly') {
-      const searchBudget: Budget = { left: 1_200_000 };
+    {
+      const anomaly = plan.tier.id === 'anomaly';
+      const searchBudget: Budget = { left: anomaly ? 1_200_000 : 700_000 };
+      const searchAttempts = anomaly ? 32 : 12;
       let randomBest: Scored | null = null;
-      for (let attempt = 0; attempt < 32 && searchBudget.left > 0; attempt++) {
+      for (let attempt = 0; attempt < searchAttempts && searchBudget.left > 0; attempt++) {
         const board = buildBoard(
           dateKey,
           plan,
