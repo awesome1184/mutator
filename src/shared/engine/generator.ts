@@ -1308,21 +1308,77 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
     ];
     p.exit = { r: 3, c: 5 };
   }
-  if (has('ORBITAL_CELLS')) {
-    p.orbits = [
-      [
-        { r: 0, c: 3 },
-        { r: 0, c: 4 },
-        { r: 1, c: 4 },
-        { r: 1, c: 3 }
-      ],
-      [
-        { r: 6, c: 3 },
-        { r: 5, c: 3 },
-        { r: 5, c: 2 },
-        { r: 6, c: 2 }
-      ]
+  // Charged Cell A repels the courier when approached from an adjacent
+  // square. Put it beside the existing west-side backstop so that approach
+  // is deliberate rather than an uncontrolled shove into open floor.
+  if (has('MAGNETIC_CELLS')) {
+    p.cells = [
+      { r: 1, c: 3 },
+      { r: 5, c: 3 }
     ];
+  }
+  if (has('ORBITAL_CELLS')) {
+    if (has('MAGNETIC_CELLS')) {
+      p.orbits = has('TETHER_PYLON')
+        ? [
+            [
+              { r: 1, c: 3 },
+              { r: 1, c: 4 },
+              { r: 2, c: 4 },
+              { r: 2, c: 3 }
+            ],
+            [
+              { r: 5, c: 3 },
+              { r: 5, c: 2 },
+              { r: 4, c: 2 },
+              { r: 4, c: 3 }
+            ]
+          ]
+        : [
+            [
+              { r: 1, c: 3 },
+              { r: 0, c: 3 },
+              { r: 0, c: 4 },
+              { r: 1, c: 4 }
+            ],
+            [
+              { r: 5, c: 3 },
+              { r: 5, c: 2 },
+              { r: 4, c: 2 },
+              { r: 4, c: 3 }
+            ]
+          ];
+    } else if (has('TETHER_PYLON')) {
+      p.orbits = [
+        [
+          { r: 1, c: 3 },
+          { r: 1, c: 4 },
+          { r: 2, c: 4 },
+          { r: 2, c: 3 }
+        ],
+        [
+          { r: 5, c: 3 },
+          { r: 5, c: 2 },
+          { r: 4, c: 2 },
+          { r: 4, c: 3 }
+        ]
+      ];
+    } else {
+      p.orbits = [
+        [
+          { r: 0, c: 3 },
+          { r: 0, c: 4 },
+          { r: 1, c: 4 },
+          { r: 1, c: 3 }
+        ],
+        [
+          { r: 6, c: 3 },
+          { r: 5, c: 3 },
+          { r: 5, c: 2 },
+          { r: 6, c: 2 }
+        ]
+      ];
+    }
   }
   if (has('CONVEYOR')) p.conveyors = [{ r: 2, c: 2, dir: 'R' }, { r: 4, c: 4, dir: 'L' }];
   if (has('PORTALS'))
@@ -1616,7 +1672,24 @@ function addSafetyMaze(
     const neighbours = DIR_LIST.map((dir) => stepIdx(toIdx(target), dir)).filter((i) => i >= 0);
     if (neighbours.length < 3) continue;
     if (neighbours.some((i) => reserved[i] || grid[rowOf(i)]?.[colOf(i)] !== '.')) continue;
-    const entrance = rng.pick(neighbours);
+    let entrance = rng.pick(neighbours);
+    if (puzzle.mutations.includes('MAGNETIC_CELLS') && toIdx(target) === toIdx(puzzle.cells[0])) {
+      // Choose the approach with a wall immediately behind the courier.
+      // That wall absorbs the cell's repulsion and makes the + cell collectable.
+      for (const dir of DIRS) {
+        const candidate = stepIdx(toIdx(target), dir);
+        const backstop = candidate >= 0 ? stepIdx(candidate, dir) : -1;
+        if (
+          candidate >= 0 &&
+          neighbours.includes(candidate) &&
+          backstop >= 0 &&
+          grid[rowOf(backstop)]?.[colOf(backstop)] === '#'
+        ) {
+          entrance = candidate;
+          break;
+        }
+      }
+    }
     for (const i of neighbours) {
       if (i !== entrance) (grid[rowOf(i)] as string[])[colOf(i)] = '#';
     }
