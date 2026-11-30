@@ -4,7 +4,7 @@
 // Turn order
 //   1. Your move (Overclock / Inertia: up to 2 tiles, Phase Shift: through a wall)
 //   2. Echo repeats your previous action, Mirror Drone mirrors this one
-//   3. Tile effects chain: Portal → Belt → Vent → Prism → Rotor → Ice
+//   3. Tile effects chain: Portal → Belt → Vent → Prism → Ice
 //   4. Charged Cells, then Magnets (each followed by tile effects)
 //   5. Gravity (followed by tile effects)
 //   6. Tether snap-back
@@ -77,6 +77,7 @@ export function initialState(w: World): GameState {
     pos: w.start,
     drone: w.droneStart,
     echo: w.echoStart,
+    pursuer: w.pursuerStart,
     last: null,
     inertia: null,
     pendingRot: 0,
@@ -105,6 +106,7 @@ type Ctx = {
   pos: number;
   drone: number;
   echo: number;
+  pursuer: number;
   after: number;
   doorsOpen: boolean;
   got: number;
@@ -117,7 +119,6 @@ type Ctx = {
   /** Mud has hold of you: nothing moves you for the rest of this move. */
   mudLocked: boolean;
   enteredMud: boolean;
-  pendingRot: number;
   decay: Int8Array;
   blight: Uint8Array;
   beam: BeamLine | null;
@@ -131,7 +132,7 @@ type Ctx = {
   events: StepEvent[];
 };
 
-type Mover = 'courier' | 'drone' | 'echo' | 'crate';
+type Mover = 'courier' | 'drone' | 'echo' | 'crate' | 'pursuer';
 
 /** Where cell k is now: it orbits by schedule, flees (Skittish) or stays put. */
 export function cellAt(w: World, s: { cells: number[]; turn: number }, k: number): number {
@@ -159,6 +160,13 @@ function blocked(ctx: Ctx, i: number, dir: Dir | null, who: Mover, sight = false
   if (who !== 'drone' && ctx.drone === i) return true;
   if (who !== 'echo' && ctx.echo === i) return true;
   if (who !== 'courier' && ctx.pos === i) return true;
+  if (who !== 'pursuer' && ctx.pursuer === i) return true;
+  if (who === 'pursuer') {
+    if (ctx.w.isHatch[i]) return true;
+    for (let k = 0; k < 2; k++) {
+      if (!(ctx.got & (1 << k)) && cellAt(ctx.w, ctx, k) === i) return true;
+    }
+  }
   if (ctx.after === i) return true;
   if (ctx.crates.length > 0 && ctx.crates.includes(i)) return true;
   const ow = L.oneway[i] as number;
@@ -174,6 +182,47 @@ function blocked(ctx: Ctx, i: number, dir: Dir | null, who: Mover, sight = false
   if (ctx.decay[i] === 0) return true;
   if (ctx.blight[i]) return true;
   return false;
+}
+
+function pursuerDistance(w: World, a: number, b: number): number {
+  const offset = delta(a, b, w.has.WRAPAROUND === true);
+  return Math.abs(offset.dr) + Math.abs(offset.dc);
+}
+
+/** Move the sentinel one shortest-path step toward the courier, stopping adjacent. */
+function advancePursuer(ctx: Ctx): void {
+  const start = ctx.pursuer;
+  if (start < 0 || pursuerDistance(ctx.w, start, ctx.pos) <= 1) return;
+
+  const seen = new Uint8Array(CELLS);
+  const firstDir = new Int8Array(CELLS).fill(-1);
+  const queue: number[] = [start];
+  seen[start] = 1;
+  let chosen = -1;
+
+  for (let head = 0; head < queue.length && chosen < 0; head++) {
+    const here = queue[head] as number;
+    for (let k = 0; k < DIRS.length; k++) {
+      const dir = DIRS[k] as Dir;
+      const next = nb(ctx.w, here, dir);
+      if (next < 0 || seen[next] || blocked(ctx, next, dir, 'pursuer')) continue;
+
+      seen[next] = 1;
+      firstDir[next] = here === start ? k : (firstDir[here] as number);
+      if (pursuerDistance(ctx.w, next, ctx.pos) === 1) {
+        chosen = firstDir[next] as number;
+        break;
+      }
+      queue.push(next);
+    }
+  }
+
+  if (chosen < 0) return;
+  const dir = DIRS[chosen] as Dir;
+  const next = nb(ctx.w, start, dir);
+  if (next < 0 || blocked(ctx, next, dir, 'pursuer')) return;
+  ctx.pursuer = next;
+  ctx.events.push({ t: 'pursuer', from: start, to: next });
 }
 
 function collectAt(ctx: Ctx, at: number): void {
@@ -242,9 +291,9 @@ function crateCanEnter(ctx: Ctx, to: number, d: Dir): boolean {
   const w = ctx.w;
   const L = ctx.L;
   if (to < 0 || ctx.crates.includes(to)) return false;
-  if (w.isHatch[to] || ctx.cells.includes(to) || to === ctx.pos || to === ctx.echo || to === ctx.drone) return false;
+  if (w.isHatch[to] || ctx.cells.includes(to) || to === ctx.pos || to === ctx.echo || to === ctx.drone || to === ctx.pursuer) return false;
   if (w.chargerAt[to]) return false;
-  if ((L.vent[to] as number) >= 0 || L.rotor[to]) return false;
+  if ((L.vent[to] as number) >= 0) return false;
   if (!w.has.SKITTISH_CELLS && w.has.ORBITAL_CELLS && w.cellTiles[to]) return false;
   if (ctx.decay[to] === 0) return true;
   return !blocked(ctx, to, d, 'crate');
@@ -449,15 +498,6 @@ function resolveTileEffects(ctx: Ctx, travelIn: Dir | null): void {
       }
     }
 
-    if (w.has.ROTORS && !moved) {
-      const p = ctx.pos;
-      const rt = L.rotor[p] as number;
-      if (rt !== 0 && markUsed(p, 8)) {
-        ctx.pendingRot = rt;
-        ctx.events.push({ t: 'rotor', at: p, rot: rt });
-      }
-    }
-
     if (w.has.SPRINGS && !moved && travel && L.spring[ctx.pos] && markUsed(ctx.pos, 16)) {
       // A spring throws you two tiles onward, over whatever is in between.
       const p = ctx.pos;
@@ -560,7 +600,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
   const turn = s.turn;
   const L = layerFor(w, turn);
   const hold = action === 'W';
-  const moveDir: Dir | null = hold ? null : s.pendingRot ? rotateDir(action as Dir, s.pendingRot) : (action as Dir);
+  const moveDir: Dir | null = hold ? null : (action as Dir);
 
   const ctx: Ctx = {
     w,
@@ -569,6 +609,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
     pos: s.pos,
     drone: s.drone,
     echo: s.echo,
+    pursuer: s.pursuer,
     after: s.after,
     doorsOpen: s.doorsOpen,
     got: s.got,
@@ -580,7 +621,6 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
     locksOpen: s.locksOpen,
     mudLocked: s.stuck,
     enteredMud: false,
-    pendingRot: hold || s.stuck ? s.pendingRot : 0,
     decay: w.has.DECAY ? s.decay.slice() : s.decay,
     blight: w.has.INFECTION ? s.blight.slice() : s.blight,
     beam: beamLine(w, turn),
@@ -697,6 +737,9 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
     }
   }
 
+  // The pursuer moves after all courier-driven forces have settled.
+  if (w.has.PURSUER) advancePursuer(ctx);
+
   // 7. The world advances.
   const next = turn + 1;
   const pos0 = ctx.pos;
@@ -715,7 +758,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
   let after = -1;
   if (w.has.AFTERIMAGE && s.prevPos >= 0) {
     const cand = s.prevPos;
-    if (cand !== pos0 && cand !== ctx.drone && cand !== ctx.echo && !w.isHatch[cand]) {
+    if (cand !== pos0 && cand !== ctx.drone && cand !== ctx.echo && cand !== ctx.pursuer && !w.isHatch[cand]) {
       after = cand;
       ctx.events.push({ t: 'after', at: cand });
     }
@@ -731,7 +774,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
       const v = ctx.decay[i] as number;
       if (v <= 0) continue;
       const nv = v - 1;
-      if (nv === 0 && (i === pos0 || i === ctx.drone || i === ctx.echo)) {
+      if (nv === 0 && (i === pos0 || i === ctx.drone || i === ctx.echo || i === ctx.pursuer)) {
         ctx.decay[i] = 1;
         continue;
       }
@@ -741,7 +784,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
   }
 
   if (w.has.INFECTION && next % 2 === 0) {
-    const target = blightTarget(w, ctx.L, ctx.blight, ctx.decay, pos0, ctx.drone, ctx.echo, after, ctx.doorsOpen, next, ctx.crates);
+    const target = blightTarget(w, ctx.L, ctx.blight, ctx.decay, pos0, ctx.drone, ctx.echo, after, ctx.doorsOpen, next, ctx.crates, ctx.pursuer);
     if (target >= 0) {
       ctx.blight[target] = 1;
       ctx.events.push({ t: 'blight', at: target });
@@ -758,6 +801,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
       }
       ctx.drone = spinAround(hub, ctx.drone);
       ctx.echo = spinAround(hub, ctx.echo);
+      ctx.pursuer = spinAround(hub, ctx.pursuer);
       after = spinAround(hub, after);
       if (ctx.crates.length) ctx.crates = ctx.crates.map((c) => spinAround(hub, c)).sort((a, b) => a - b);
       if (w.has.SKITTISH_CELLS) ctx.cells = ctx.cells.map((c) => spinAround(hub, c));
@@ -830,6 +874,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
       pos,
       drone: ctx.drone,
       echo: ctx.echo,
+      pursuer: ctx.pursuer,
       last: moved ?? 'W',
       inertia: w.has.INERTIA && moved ? moved : null,
       pendingRot: ctx.pendingRot,
@@ -869,7 +914,7 @@ function fleeCells(ctx: Ctx, you: number): void {
     const order = (Math.abs(dr) >= Math.abs(dc) ? [vert, horiz] : [horiz, vert]).filter((d): d is Dir => d !== null);
     for (const d of order) {
       const to = nb(w, c, d);
-      if (to < 0 || to === you || w.isHatch[to] || to === ctx.drone || to === ctx.echo) continue;
+      if (to < 0 || to === you || w.isHatch[to] || to === ctx.drone || to === ctx.echo || to === ctx.pursuer) continue;
       if (ctx.cells.includes(to) || ctx.crates.includes(to)) continue;
       if (L.wall[to] || L.special[to] || (w.portalAt[to] as number) >= 0) continue;
       if (ctx.decay[to] === 0 || ctx.blight[to] || ctx.after === to) continue;
@@ -909,7 +954,8 @@ export function blightTarget(
   after: number,
   doorsOpen: boolean,
   spreadTurn: number,
-  crates: readonly number[] = []
+  crates: readonly number[] = [],
+  pursuer = -1
 ): number {
   const closed = closedPolarity(spreadTurn);
   for (let src = 0; src < CELLS; src++) {
@@ -917,7 +963,7 @@ export function blightTarget(
     for (const d of w.blightOrder) {
       const cand = stepIdx(src, d);
       if (cand < 0 || blight[cand]) continue;
-      if (cand === pos || cand === drone || cand === echo || cand === after || crates.includes(cand)) continue;
+      if (cand === pos || cand === drone || cand === echo || cand === pursuer || cand === after || crates.includes(cand)) continue;
       if (w.has.FLOOD && isFloodedAt(w, spreadTurn, cand)) continue;
       if (decay[cand] === 0) continue;
       const g = L.gate[cand] as number;
@@ -960,7 +1006,7 @@ export function replay(w: World, actions: readonly Action[]): Replay {
 }
 
 /** Deterministic fingerprint of a state (used by the solver and tests). */
-type BeamState = Pick<GameState, 'turn' | 'pos' | 'drone' | 'echo' | 'crates' | 'after' | 'doorsOpen' | 'blight' | 'locksOpen'>;
+type BeamState = Pick<GameState, 'turn' | 'pos' | 'drone' | 'echo' | 'pursuer' | 'crates' | 'after' | 'doorsOpen' | 'blight' | 'locksOpen'>;
 
 /**
  * Laser beams (Lasers) as they stand: each runs from its emitter until
@@ -978,6 +1024,7 @@ export function laserBeams(w: World, s: BeamState): { lit: Uint8Array; paths: nu
     i === s.pos ||
     i === s.drone ||
     i === s.echo ||
+    i === s.pursuer ||
     i === s.after ||
     s.crates.includes(i) ||
     (L.door[i] === 1 && !s.doorsOpen) ||
@@ -1041,7 +1088,7 @@ function fitsNumber(w: World): boolean {
   if (w.has.DECAY || w.has.INFECTION || w.has.CRATES || w.has.PUCKS || w.has.SKITTISH_CELLS) return false;
   if (w.keyAt.some((k) => k >= 4) || w.lockAt.some((k) => k >= 4)) return false;
   const bits =
-    (w.timed ? 8 : 0) + 35 + (w.has.AFTERIMAGE ? 6 : 0) + (w.has.PAINT ? 2 : 0) + (w.has.KEYS ? 11 : 0) + (w.has.MUD ? 1 : 0) + (w.has.LOW_CHARGE ? 4 : 0);
+    (w.timed ? 8 : 0) + 39 + (w.has.AFTERIMAGE ? 6 : 0) + (w.has.PAINT ? 2 : 0) + (w.has.KEYS ? 11 : 0) + (w.has.MUD ? 1 : 0) + (w.has.LOW_CHARGE ? 4 : 0);
   return bits <= 52;
 }
 
@@ -1053,9 +1100,9 @@ export function stateKey(w: World, s: GameState): string | number {
     k = k * 4 + s.got; // 2
     k = k * 64 + (s.drone + 1); // 6
     k = k * 64 + (s.echo + 1); // 6
+    k = k * 64 + (s.pursuer + 1); // 6
     k = k * 8 + (s.last ? (ACTION_CODE[s.last] as number) : 0); // 3
     k = k * 8 + (s.inertia ? (ACTION_CODE[s.inertia] as number) : 0); // 3
-    k = k * 4 + (s.pendingRot + 1); // 2
     k = k * 64 + (s.after + 1); // 6
     k = k * 2 + (s.doorsOpen ? 1 : 0); // 1
     if (w.has.AFTERIMAGE) k = k * 64 + (s.prevPos + 1); // 6
@@ -1067,8 +1114,8 @@ export function stateKey(w: World, s: GameState): string | number {
   }
   let k =
     (w.timed ? s.turn : 0) +
-    ',' + s.pos + ',' + s.got + ',' + s.drone + ',' + s.echo + ',' + (s.last ?? '-') + (s.inertia ?? '-') +
-    s.pendingRot + ',' + s.after + (s.doorsOpen ? 'o' : 'c');
+    ',' + s.pos + ',' + s.got + ',' + s.drone + ',' + s.echo + ',' + s.pursuer + ',' + (s.last ?? '-') + (s.inertia ?? '-') +
+    ',' + s.after + (s.doorsOpen ? 'o' : 'c');
   if (w.has.AFTERIMAGE) k += ',' + s.prevPos;
   if (w.has.SKITTISH_CELLS) k += ',c' + s.cells.join('.');
   if (w.has.CRATES || w.has.PUCKS) k += ',x' + s.crates.join('.');
