@@ -40,7 +40,7 @@ const PRIMARY_POOL: readonly MutationId[] = ALL_MUTATIONS.filter((m) => !isCatal
 
 // Monday deliberately pairs two more approachable mechanics. The full roster
 // still rotates Tuesday–Sunday, where advanced combinations have more room.
-const WARMUP_POOL: readonly MutationId[] = [
+const WARMUP_POOL: readonly MutationId[] = ([
   'CONVEYOR',
   'PORTALS',
   'CRYO_SLICK',
@@ -52,7 +52,7 @@ const WARMUP_POOL: readonly MutationId[] = [
   'CRATES',
   'MUD',
   'PUCKS'
-].filter((m) => MUTATIONS[m].pool === 'core');
+] as MutationId[]).filter((m) => MUTATIONS[m].pool === 'core');
 
 export function isMild(m: MutationId): boolean {
   return MUTATIONS[m].pool === 'mild';
