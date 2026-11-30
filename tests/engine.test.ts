@@ -42,11 +42,18 @@ test('the same date always produces the same puzzle and reports every Par ablati
     );
     for (const { mutation, impact } of report.mutationImpacts) {
       assert.equal(impact.status, 'matters', `${d}: ${mutation} did not pass its ablation`);
-      assert.equal(impact.evidence, 'par', `${d}: ${mutation} has no Par-based relevance proof`);
       assert.ok(
-        impact.parWithout === null || impact.parWithout < report.puzzle.par,
-        `${d}: ${mutation} did not change minimum Par`
+        impact.evidence === 'par' || impact.evidence === 'route',
+        `${d}: ${mutation} has no verified relevance evidence`
       );
+      if (impact.evidence === 'par') {
+        assert.ok(
+          impact.parWithout === null || impact.parWithout < report.puzzle.par,
+          `${d}: ${mutation} did not change minimum Par`
+        );
+      } else {
+        assert.equal(impact.parWithout, report.puzzle.par, `${d}: route evidence must preserve Par`);
+      }
     }
     assert.equal(JSON.stringify(report.puzzle), JSON.stringify(generatePuzzle(d)));
   }
@@ -79,6 +86,27 @@ test('Monday warm-up Vents puzzle includes an objective detour and meets its dif
     return openNeighbours.length === 1;
   });
   assert.equal(hasSingleEntrancePocket, true, 'one objective should require a deliberate single-entry detour');
+});
+
+test('2026-12-19 keeps the voted-in Magnetism mutation and verifies both rules', () => {
+  const date = '2026-12-19';
+  const plan = dayPlan(date);
+  assert.equal(plan.primary, 'FLOOD');
+  assert.ok(plan.candidates.includes('MAGNETISM'), 'the voted-in mutation must remain a valid pick');
+
+  const report = generateWithReport(date, { pick: 'MAGNETISM' });
+  assert.equal(report.puzzle.communityPick, 'MAGNETISM');
+  assert.deepEqual(report.puzzle.mutations, ['FLOOD', 'MAGNETISM']);
+  assert.equal(report.puzzle.generatorVersion, 7);
+  assert.equal(report.relevant, true, JSON.stringify(report.diagnostics ?? null));
+  assert.deepEqual(
+    report.mutationImpacts.map(({ mutation }) => mutation).sort(),
+    ['FLOOD', 'MAGNETISM']
+  );
+  for (const { mutation, impact } of report.mutationImpacts) {
+    assert.equal(impact.status, 'matters', `${mutation} is still irrelevant: ${JSON.stringify(impact)}`);
+    assert.ok(impact.evidence === 'par' || impact.evidence === 'route');
+  }
 });
 
 test('the community pick changes the puzzle deterministically', () => {
