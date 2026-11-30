@@ -30,6 +30,10 @@ const STEPS = [
 function AnimatedPlate({ step }: { step: number }) {
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const route = 'M42 201 L95 201 L148 201 L148 148 L148 95 L201 95 L254 95 L307 95 L360 95 L360 148 L360 201 L360 254 L360 307 L360 360';
+  const staticCourier = ['translate(42 201)', 'translate(148 201)', 'translate(360 360)', 'translate(201 148)'][step] ?? 'translate(42 201)';
+  const firstCellCollected = reducedMotion && step >= 1;
+  const secondCellCollected = reducedMotion && step >= 2;
+  const exitUnlocked = reducedMotion && step >= 2;
 
   return (
     <div className="tutorial-visual" data-step={step}>
@@ -54,14 +58,14 @@ function AnimatedPlate({ step }: { step: number }) {
         <text x="42" y="244" textAnchor="middle" className="tutorial-board-label">START</text>
         <text x="360" y="395" textAnchor="middle" className="tutorial-board-label">EXIT</text>
 
-        <g className="tutorial-cell" transform="translate(148 201)">
+        <g className={firstCellCollected ? 'tutorial-cell collected' : 'tutorial-cell'} transform="translate(148 201)">
           <rect x="-13" y="-16" width="26" height="32" rx="5" />
           <path d="M3 -12L-7 2h7l-3 12 13-18H3z" />
           {!reducedMotion && (
             <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.14;0.18;0.96;1" dur="8.4s" repeatCount="indefinite" />
           )}
         </g>
-        <g className="tutorial-cell" transform="translate(254 95)">
+        <g className={secondCellCollected ? 'tutorial-cell collected' : 'tutorial-cell'} transform="translate(254 95)">
           <rect x="-13" y="-16" width="26" height="32" rx="5" />
           <path d="M3 -12L-7 2h7l-3 12 13-18H3z" />
           {!reducedMotion && (
@@ -73,18 +77,17 @@ function AnimatedPlate({ step }: { step: number }) {
           <rect x="-22" y="-22" width="44" height="44" rx="6" />
           <path d="M-11 13V-5a11 11 0 0 1 22 0v18" className="tutorial-exit-door" />
           <circle cx="7" cy="5" r="2.3" className="tutorial-exit-dot" />
-          <g className="tutorial-exit-lock">
+          <g className={exitUnlocked ? 'tutorial-exit-lock is-hidden' : 'tutorial-exit-lock'}>
             <rect x="-6" y="-3" width="12" height="11" rx="2" />
             <path d="M-3 -3v-5a3 3 0 0 1 6 0v5" />
             {!reducedMotion && (
               <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.47;0.53;0.96;1" dur="8.4s" repeatCount="indefinite" />
             )}
           </g>
+          <g className={exitUnlocked ? 'tutorial-exit-open is-visible' : 'tutorial-exit-open'}>
           {!reducedMotion && (
-            <g className="tutorial-exit-open">
               <path d="M-11 13V-5a11 11 0 0 1 22 0v18" className="tutorial-exit-door" />
               <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.48;0.54;0.96;1" dur="8.4s" repeatCount="indefinite" />
-            </g>
           )}
         </g>
 
@@ -105,7 +108,7 @@ function AnimatedPlate({ step }: { step: number }) {
           </g>
         )}
 
-        <g className="tutorial-courier" transform={reducedMotion ? 'translate(42 201)' : undefined}>
+        <g className="tutorial-courier" transform={reducedMotion ? staticCourier : undefined}>
           <circle r="22" className="tutorial-courier-ring" />
           <circle r="16" className="tutorial-courier-core" />
           <path d="M-5 1L0 -7L5 1" className="tutorial-courier-mark" />
