@@ -1509,7 +1509,7 @@ export function generateInfinitePuzzle(
   const seed = `mutator:infinite:${tier}:${dateKey}:${randomSeed}`;
   const plan = dayPlan(dateKey);
   const pick = new SeededRng(`${seed}:mutation`).pick(plan.candidates);
-  const puzzle = generatePuzzle(dateKey, { pick, seed, onProgress });
+  const puzzle = generatePuzzle(dateKey, onProgress ? { pick, seed, onProgress } : { pick, seed });
   // Infinite Mode does not use the daily community ballot.
   puzzle.communityPick = null;
   return puzzle;
