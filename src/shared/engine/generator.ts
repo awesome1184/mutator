@@ -1711,10 +1711,12 @@ export function buildSafetyNetPuzzle(
         );
       }
 
+      // Hardness comes first. Par being inside a target band is not a
+      // substitute for a puzzle that actually demands planning.
       const score =
-        (inRange ? 100_000 : 0) +
-        (hard ? 50_000 : 0) +
-        (relevant ? 25_000 : 0) +
+        (hard ? 100_000 : 0) +
+        (relevant ? 60_000 : 0) +
+        (inRange ? 30_000 : 0) +
         Math.min(difficulty, 30) * 100 +
         Math.min(candidate.par, hi) * 10 +
         candidate.mutations.length;
