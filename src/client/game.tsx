@@ -276,6 +276,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
     setSheet(null);
     // Let the loading card paint before the worker begins its search.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
+    if (generationId !== infiniteGenerationRef.current) return;
     try {
       const task = startInfiniteWorker(
         { id: generationId, tier, index, seed: infiniteSeed() },
