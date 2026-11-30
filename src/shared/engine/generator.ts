@@ -1429,7 +1429,7 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
   if (has('DECAY')) p.cracked = [{ r: 2, c: 1 }, { r: 4, c: 1 }, { r: 2, c: 5 }, { r: 4, c: 5 }];
   if (has('REFLECTORS')) p.reflectors = [{ r: 4, c: 2, rot: 1 }];
   if (has('ONE_WAY_GATES')) p.oneWays = [{ r: 2, c: 3, dir: 'R' }];
-  if (has('VENTILATION')) p.vents = [{ r: 4, c: 4, dir: 'U' }];
+  if (has('VENTILATION')) p.vents = [{ r: has('CRYO_SLICK') ? 3 : 2, c: 4, dir: 'U' }];
   if (has('PHASE_LAYERS')) p.phaseTiles = [{ r: 3, c: 2, layer: 0 }, { r: 3, c: 4, layer: 1 }];
   if (has('PURSUER')) p.pursuerStart = { r: 1, c: 3 };
   if (has('CRATES')) p.crates = [{ r: 4, c: 3 }];
