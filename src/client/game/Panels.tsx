@@ -1,14 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { ArchiveEntry, BoardEntry, DayStats, LeaderboardResponse, Profile, Result, StreakEntry, VoteInfo } from '../../shared/api.ts';
 import { padNumber, prettyDate } from '../../shared/engine/date.ts';
 import { MUTATIONS } from '../../shared/engine/mutations.ts';
 import type { MutationId, Puzzle } from '../../shared/engine/types.ts';
-import { verdict } from '../../shared/scoring.ts';
 import { courierWaypoints } from '../../shared/engine/forecast.ts';
 import { colOf, parseActions, rowOf, toIdx } from '../../shared/engine/grid.ts';
 import { replay } from '../../shared/engine/sim.ts';
 import { compileWorld } from '../../shared/engine/world.ts';
-import { clientNow } from '../lib/api.ts';
 import { MutationGlyph } from './icons.tsx';
 
 export function Stars({ n, size = 22 }: { n: number; size?: number }) {
@@ -24,9 +22,9 @@ export function Stars({ n, size = 22 }: { n: number; size?: number }) {
 }
 
 export function Countdown({ at }: { at: number }) {
-  const [now, setNow] = useState(clientNow());
+  const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = window.setInterval(() => setNow(clientNow()), 30_000);
+    const t = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(t);
   }, []);
   const ms = Math.max(0, at - now);
@@ -210,154 +208,11 @@ type ResultProps = {
 };
 
 
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
-}
-
-function downloadResultCard(svg: SVGSVGElement | null, number: number): void {
-  if (!svg) return;
-  const source = new XMLSerializer().serializeToString(svg);
-  const svgBlob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
-  const svgUrl = URL.createObjectURL(svgBlob);
-  const baseName = `mutator-${padNumber(number)}-result`;
-
-  const saveFallback = (): void => {
-    downloadBlob(svgBlob, `${baseName}.svg`);
-    URL.revokeObjectURL(svgUrl);
-  };
-
-  const image = new Image();
-  image.onload = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1200;
-    canvas.height = 630;
-    const context = canvas.getContext('2d');
-    if (!context) {
-      saveFallback();
-      return;
-    }
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    try {
-      canvas.toBlob((png) => {
-        if (png) downloadBlob(png, `${baseName}.png`);
-        else downloadBlob(svgBlob, `${baseName}.svg`);
-        URL.revokeObjectURL(svgUrl);
-      }, 'image/png');
-    } catch {
-      saveFallback();
-    }
-  };
-  image.onerror = saveFallback;
-  image.src = svgUrl;
-}
-
 export function ResultPanel(p: ResultProps) {
   const r = p.result;
-  const cardRef = useRef<SVGSVGElement>(null);
-  const saveCard = (): void => downloadResultCard(cardRef.current, p.puzzle.number);
-  const mutationGap = 18;
-  const mutationCount = Math.max(p.puzzle.mutations.length, 1);
-  const mutationChipWidth = Math.min(326, (1040 - mutationGap * (mutationCount - 1)) / mutationCount);
-  const mutationRowWidth = mutationCount * mutationChipWidth + mutationGap * (mutationCount - 1);
 
   return (
     <div className="result">
-      <figure className="result-share">
-        <svg
-          ref={cardRef}
-          className="result-card-art"
-          width="1200"
-          height="630"
-          viewBox="0 0 1200 630"
-          role="img"
-          aria-label={`MUTATOR puzzle ${p.puzzle.number}: ${r.moves} moves, par ${r.par}, ${r.stars} stars.`}
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <rect width="1200" height="630" fill="#3d45c2" />
-          <circle cx="1090" cy="55" r="220" fill="#ffffff" fillOpacity=".07" />
-          <circle cx="80" cy="610" r="175" fill="#171b73" fillOpacity=".12" />
-          <rect x="28" y="28" width="1144" height="574" rx="14" fill="#f7f8fc" />
-
-          <text x="84" y="112" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="58" fontWeight="900" letterSpacing="-2">MUTATOR</text>
-          <text x="86" y="154" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="22" fontWeight="700">
-            DAILY PLATE #{padNumber(p.puzzle.number)} · {prettyDate(p.puzzle.dateKey).toUpperCase()}
-          </text>
-          <path d="M84 184H1116" stroke="#d6dbef" strokeWidth="2" />
-
-          <text
-            x="220"
-            y="350"
-            textAnchor="middle"
-            fill="#3d45c2"
-            fontFamily="Arial, sans-serif"
-            fontSize={r.moves >= 1000 ? 112 : r.moves >= 100 ? 142 : r.moves >= 10 ? 164 : 184}
-            fontWeight="900"
-            letterSpacing="-5"
-          >{r.moves}</text>
-          <text x="220" y="402" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="23" fontWeight="800" letterSpacing="4">MOVES</text>
-
-          <path d="M405 218V464" stroke="#d6dbef" strokeWidth="3" />
-          <text x="562" y="260" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="23" fontWeight="800" letterSpacing="3">PAR</text>
-          <text x="562" y="354" textAnchor="middle" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="104" fontWeight="900">{r.par}</text>
-          <text x="562" y="411" textAnchor="middle" fill="#3d45c2" fontFamily="Arial, sans-serif" fontSize="24" fontWeight="800">{verdict(r.moves, r.par, r.clean).toUpperCase()}</text>
-          <g transform="translate(512 458)">
-            {[0, 1, 2].map((k) => (
-              <circle key={k} cx={k * 38 + 12} cy="0" r="12" fill={k < r.stars ? "#f2b200" : "none"} stroke="#8a6500" strokeWidth="3" />
-            ))}
-          </g>
-
-          <path d="M720 218V464" stroke="#d6dbef" strokeWidth="3" />
-          <rect x="760" y="220" width="356" height="252" rx="18" fill="#eef0fb" />
-          <text x="938" y="270" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="18" fontWeight="800" letterSpacing="2">THE ROUTE</text>
-          <path d="M870 352H890 M970 352H1002" fill="none" stroke="#aab2d4" strokeWidth="6" strokeLinecap="round" />
-
-          <circle cx="835" cy="352" r="36" fill="#fff0bd" stroke="#c58b00" strokeWidth="4" />
-          <rect x="823" y="337" width="24" height="31" rx="4" fill="#f2b200" stroke="#8a6500" strokeWidth="3" />
-          <rect x="830" y="330" width="10" height="8" rx="2" fill="#8a6500" />
-          <path d="M838 341L829 354H837L832 364L844 349H836Z" fill="#ffffff" />
-
-          <circle cx="930" cy="352" r="36" fill="#fff0bd" stroke="#c58b00" strokeWidth="4" />
-          <rect x="918" y="337" width="24" height="31" rx="4" fill="#f2b200" stroke="#8a6500" strokeWidth="3" />
-          <rect x="925" y="330" width="10" height="8" rx="2" fill="#8a6500" />
-          <path d="M933 341L924 354H932L927 364L939 349H931Z" fill="#ffffff" />
-
-          <rect x="1010" y="306" width="58" height="92" rx="8" fill="#25235a" stroke="#3d45c2" strokeWidth="4" />
-          <rect x="1019" y="315" width="40" height="83" rx="4" fill="#3d45c2" />
-          <path d="M1033 354H1050 M1043 346L1051 354L1043 362" fill="none" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="1027" cy="354" r="3" fill="#f2b200" />
-
-          <path d="M84 486H1116" stroke="#d6dbef" strokeWidth="2" />
-          <text x="600" y="510" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="14" fontWeight="800" letterSpacing="2">TODAY'S MUTATIONS</text>
-          {p.puzzle.mutations.map((m, i) => (
-            <g
-              key={m}
-              transform={`translate(${(1200 - mutationRowWidth) / 2 + i * (mutationChipWidth + mutationGap)} 522)`}
-            >
-              <rect width={mutationChipWidth} height="48" rx="7" fill="#ffffff" stroke="#d6dbef" strokeWidth="2" />
-              <rect width="10" height="48" rx="5" fill={MUTATIONS[m].ink} />
-              <text
-                x="26"
-                y="31"
-                textLength={Math.max(24, mutationChipWidth - 46)}
-                lengthAdjust="spacingAndGlyphs"
-                fill="#1d1b45"
-                fontFamily="Arial, sans-serif"
-                fontSize="21"
-                fontWeight="700"
-              >{MUTATIONS[m].name}</text>
-            </g>
-          ))}
-          <text x="1116" y="589" textAnchor="end" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="14" fontWeight="700" letterSpacing="1.8">TWO CELLS. ONE EXIT.</text>
-        </svg>
-        <figcaption className="result-share-caption">Your MUTATOR result, ready to save and share.</figcaption>
-      </figure>
       <p className="result-line">
         {r.moves} moves against a par of {r.par}
         {r.rewinds === 0 ? ', with no undos.' : `, with ${r.rewinds} ${r.rewinds === 1 ? 'undo' : 'undos'}.`}
@@ -385,9 +240,6 @@ export function ResultPanel(p: ResultProps) {
       <Histogram day={p.day} par={r.par} mine={p.official?.moves ?? r.moves} />
 
       <div className="result-actions">
-        <button type="button" className="btn ghost" onClick={saveCard}>
-          Save result image
-        </button>
         {p.loggedIn ? (
           <button type="button" className="btn" onClick={p.onComment}>
             Post my result as a comment
