@@ -665,6 +665,9 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
               <button type="button" className="btn" onClick={() => void loadInfinite(infinite.tier, infinite.index + 1)}>
                 Next puzzle
               </button>
+              <button type="button" className="btn ghost" onClick={() => setSheet('infinite')}>
+                New puzzle
+              </button>
               <button type="button" className="btn ghost" onClick={returnToDaily}>Daily puzzle</button>
             </div>
           </section>
@@ -682,8 +685,11 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         </Sheet>
       )}
       {sheet === 'infinite' && (
-        <Sheet title="Infinite mode" onClose={() => setSheet(null)}>
-          <InfinitePicker onStart={(tierId) => void loadInfinite(tierId, 1)} disabled={generatingInfinite} />
+        <Sheet title={infinite ? 'Generate a new puzzle' : 'Infinite mode'} onClose={() => setSheet(null)}>
+          <InfinitePicker
+            onStart={(tierId) => void loadInfinite(tierId, infinite && infinite.tier === tierId ? infinite.index + 1 : 1)}
+            disabled={generatingInfinite}
+          />
         </Sheet>
       )}
       {sheet === 'ranks' && !infinite && (
