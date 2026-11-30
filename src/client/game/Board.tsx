@@ -764,7 +764,21 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
   const [warping, setWarping] = useState(false);
   const [leaping, setLeaping] = useState(false);
   const [nudge, setNudge] = useState<Dir | null>(null);
+  const [expiredFxTick, setExpiredFxTick] = useState(-1);
   const timers = useRef<number[]>([]);
+
+  // Effect sprites must have a lifecycle independent of the next player move.
+  // CSS animation completion is not reliable in every browser/tab state, so
+  // explicitly unmount them after the last queued effect has finished.
+  useEffect(() => {
+    if (fx.length === 0) return;
+    const lastDelay = fx.reduce((latest, effect) => Math.max(latest, effect.delay), 0);
+    const timeout = window.setTimeout(() => setExpiredFxTick(tick), lastDelay + 650);
+    return () => window.clearTimeout(timeout);
+    // Events are replaced whenever tick changes; the current fx list belongs to that tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, reducedMotion]);
+  const activeFx = expiredFxTick === tick ? [] : fx;
 
   // Walk the courier through every tile it passed this move.
   useEffect(() => {
@@ -1170,7 +1184,7 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
             ) : null
           )}
 
-        {fx.map((f, k) => (
+        {activeFx.map((f, k) => (
           <div
             key={`fx${tick}-${k}`}
             className={`entity fx fx-${f.kind}`}
