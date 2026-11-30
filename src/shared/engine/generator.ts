@@ -1424,62 +1424,278 @@ function hasVerifiedSolution(puzzle: Puzzle): boolean {
  * All other mutation pieces are intentionally omitted only in this emergency
  * path, while global rules (Gravity, Inertia, Overclock, etc.) remain active.
  */
+function transformSafetyPuzzle(source: Puzzle, turns: number, mirror: boolean): Puzzle {
+  const puzzle = JSON.parse(JSON.stringify(source)) as Puzzle;
+  const mapCoord = (coord: Coord): Coord => {
+    let r = coord.r;
+    let c = coord.c;
+    if (mirror) c = N - 1 - c;
+    for (let i = 0; i < turns; i++) {
+      const oldR = r;
+      r = c;
+      c = N - 1 - oldR;
+    }
+    return { r, c };
+  };
+  const mapDir = (dir: Dir): Dir => {
+    let next = dir;
+    if (mirror) {
+      const reflected: Record<Dir, Dir> = { U: 'U', R: 'L', D: 'D', L: 'R' };
+      next = reflected[next];
+    }
+    const clockwise: Record<Dir, Dir> = { U: 'R', R: 'D', D: 'L', L: 'U' };
+    for (let i = 0; i < turns; i++) next = clockwise[next];
+    return next;
+  };
+  const mapCoords = (items: Coord[]): Coord[] => items.map(mapCoord);
+  const mapDirectional = (items: DirTile[]): DirTile[] =>
+    items.map((item) => ({ ...mapCoord(item), dir: mapDir(item.dir) }));
+
+  const grid = Array.from({ length: N }, () => Array.from({ length: N }, () => '.'));
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const at = mapCoord({ r, c });
+      (grid[at.r] as string[])[at.c] = puzzle.grid[r]?.[c] ?? '.';
+    }
+  }
+  puzzle.grid = grid.map((row) => row.join(''));
+  puzzle.start = mapCoord(puzzle.start);
+  puzzle.exit = mapCoord(puzzle.exit);
+  puzzle.cells = [mapCoord(puzzle.cells[0]), mapCoord(puzzle.cells[1])];
+  puzzle.orbits = puzzle.orbits.map(mapCoords);
+  puzzle.cracked = mapCoords(puzzle.cracked);
+  puzzle.conveyors = mapDirectional(puzzle.conveyors);
+  puzzle.portals = puzzle.portals.map((item) => ({ ...mapCoord(item), label: item.label }));
+  puzzle.gates = puzzle.gates.map((item) => ({ ...mapCoord(item), polarity: item.polarity }));
+  puzzle.doors = mapCoords(puzzle.doors);
+  puzzle.plates = mapCoords(puzzle.plates);
+  puzzle.ice = mapCoords(puzzle.ice);
+  puzzle.magnets = mapCoords(puzzle.magnets);
+  puzzle.turntables = mapCoords(puzzle.turntables);
+  puzzle.tether = puzzle.tether ? mapCoord(puzzle.tether) : null;
+  puzzle.blight = mapCoords(puzzle.blight);
+  puzzle.blightOrder = puzzle.blightOrder.map(mapDir);
+  puzzle.reflectors = puzzle.reflectors.map((item) => ({
+    ...mapCoord(item),
+    rot: mirror ? (item.rot === 1 ? -1 : 1) : item.rot
+  }));
+  puzzle.oneWays = mapDirectional(puzzle.oneWays);
+  puzzle.vents = mapDirectional(puzzle.vents);
+  puzzle.phaseTiles = puzzle.phaseTiles.map((item) => ({ ...mapCoord(item), layer: item.layer }));
+  puzzle.pursuerStart = puzzle.pursuerStart ? mapCoord(puzzle.pursuerStart) : null;
+  puzzle.crates = puzzle.crates?.map(mapCoord);
+  puzzle.springs = puzzle.springs?.map(mapCoord);
+  puzzle.paintPads = puzzle.paintPads?.map((item) => ({ ...mapCoord(item), color: item.color }));
+  puzzle.paintGates = puzzle.paintGates?.map((item) => ({ ...mapCoord(item), color: item.color }));
+  puzzle.keys = puzzle.keys?.map(mapCoord);
+  puzzle.locks = puzzle.locks?.map(mapCoord);
+  puzzle.mud = puzzle.mud?.map(mapCoord);
+  puzzle.hatches = puzzle.hatches?.map(mapCoord);
+  puzzle.shuttles = puzzle.shuttles?.map(mapCoords);
+  puzzle.chargers = puzzle.chargers?.map(mapCoord);
+  puzzle.lasers = puzzle.lasers?.map((item) => ({ ...mapCoord(item), dir: mapDir(item.dir) }));
+  puzzle.droneStart = puzzle.droneStart ? mapCoord(puzzle.droneStart) : null;
+  puzzle.echoStart = puzzle.echoStart ? mapCoord(puzzle.echoStart) : null;
+  if (puzzle.rotors) {
+    puzzle.rotors = puzzle.rotors.map((item) => ({
+      ...mapCoord(item),
+      rot: mirror ? (item.rot === 1 ? -1 : 1) : item.rot
+    }));
+  }
+
+  if (puzzle.beam) {
+    let origin = puzzle.beam.axis === 'row'
+      ? { r: puzzle.beam.start, c: 0 }
+      : { r: 0, c: puzzle.beam.start };
+    let vector = puzzle.beam.axis === 'row'
+      ? { dr: puzzle.beam.step, dc: 0 }
+      : { dr: 0, dc: puzzle.beam.step };
+    if (mirror) {
+      origin = { r: origin.r, c: N - 1 - origin.c };
+      vector = { dr: vector.dr, dc: -vector.dc };
+    }
+    for (let i = 0; i < turns; i++) {
+      origin = { r: origin.c, c: N - 1 - origin.r };
+      vector = { dr: vector.dc, dc: -vector.dr };
+    }
+    const axis = vector.dr !== 0 ? 'row' : 'col';
+    puzzle.beam = {
+      axis,
+      start: axis === 'row' ? origin.r : origin.c,
+      step: (axis === 'row' ? vector.dr : vector.dc) as 1 | -1
+    };
+  }
+  if (puzzle.flood) puzzle.flood = { edge: mapDir(puzzle.flood.edge) };
+  delete puzzle.solution;
+  puzzle.par = 0;
+  return puzzle;
+}
+
+/**
+ * Add a small, deterministic maze to the authored fallback. Every mutation
+ * fixture is reserved before walls are placed, and one objective is normally
+ * given a single entrance so the route cannot be reduced to three straight
+ * walks between the start, cells and exit.
+ */
+function addSafetyMaze(source: Puzzle, seed: string, variant: number, targetWalls: number): Puzzle {
+  const puzzle = source;
+  const rng = new SeededRng(seed + ':safety-maze:' + variant);
+  const grid = puzzle.grid.map((row) => row.split(''));
+  const reserved = new Uint8Array(CELLS);
+  const mark = (coord: Coord | null | undefined): void => {
+    if (!coord) return;
+    reserved[toIdx(coord)] = 1;
+  };
+  const markMany = (items: readonly Coord[] | undefined): void => {
+    for (const item of items ?? []) mark(item);
+  };
+
+  mark(puzzle.start);
+  mark(puzzle.exit);
+  markMany(puzzle.cells);
+  markMany(puzzle.orbits.flat());
+  markMany(puzzle.cracked);
+  markMany(puzzle.conveyors);
+  markMany(puzzle.portals);
+  markMany(puzzle.gates);
+  markMany(puzzle.doors);
+  markMany(puzzle.plates);
+  markMany(puzzle.ice);
+  markMany(puzzle.magnets);
+  markMany(puzzle.turntables);
+  mark(puzzle.tether);
+  markMany(puzzle.blight);
+  markMany(puzzle.reflectors);
+  markMany(puzzle.oneWays);
+  markMany(puzzle.vents);
+  markMany(puzzle.phaseTiles);
+  mark(puzzle.pursuerStart);
+  markMany(puzzle.crates);
+  markMany(puzzle.springs);
+  markMany(puzzle.paintPads);
+  markMany(puzzle.paintGates);
+  markMany(puzzle.keys);
+  markMany(puzzle.locks);
+  markMany(puzzle.mud);
+  markMany(puzzle.hatches);
+  markMany(puzzle.shuttles?.flat());
+  markMany(puzzle.chargers);
+  markMany(puzzle.lasers);
+  mark(puzzle.droneStart);
+  mark(puzzle.echoStart);
+  for (const hub of puzzle.turntables) {
+    for (const slot of ringOf(toIdx(hub))) reserved[slot] = 1;
+  }
+
+  // Pocket one non-orbiting objective when its approach is clear.
+  if (variant % 2 === 0) {
+    const targets = rng.shuffle([...puzzle.cells, puzzle.exit]);
+    for (const target of targets) {
+      const neighbours = DIR_LIST.map((dir) => stepIdx(toIdx(target), dir)).filter((i) => i >= 0);
+      if (neighbours.length < 3) continue;
+      if (neighbours.some((i) => reserved[i] || grid[rowOf(i)]?.[colOf(i)] !== '.')) continue;
+      const entrance = rng.pick(neighbours);
+      for (const i of neighbours) {
+        if (i !== entrance) (grid[rowOf(i)] as string[])[colOf(i)] = '#';
+      }
+      break;
+    }
+  }
+
+  let wallCount = grid.reduce((sum, row) => sum + row.filter((ch) => ch === '#').length, 0);
+  const candidates = rng.shuffle(
+    Array.from({ length: CELLS }, (_, i) => i).filter(
+      (i) => !reserved[i] && grid[rowOf(i)]?.[colOf(i)] === '.'
+    )
+  );
+  while (wallCount < targetWalls && candidates.length > 0) {
+    const i = candidates.pop() as number;
+    (grid[rowOf(i)] as string[])[colOf(i)] = '#';
+    wallCount++;
+  }
+
+  puzzle.grid = grid.map((row) => row.join(''));
+  return puzzle;
+}
+
+/**
+ * Last-resort playable board. Unlike the old open-room rescue, this path keeps
+ * every selected mutation's actual pieces, then tests several deterministic
+ * maze layouts. If the full set cannot be solved, it degrades to the voted
+ * mutation rather than pretending that omitted mechanics are active.
+ */
 export function buildSafetyNetPuzzle(
   dateKey: string,
   plan: DayPlan,
   mutations: MutationId[],
   pick: MutationId | null,
-  seed = `${dateKey}:v${BOARD_SEED_VERSION}:safety`
+  seed = dateKey + ':v' + BOARD_SEED_VERSION + ':safety'
 ): Puzzle {
-  const layouts: {
-    start: Coord;
-    cells: [Coord, Coord];
-    exit: Coord;
-    brace: Coord;
-  }[] = [
-    { start: { r: 3, c: 3 }, cells: [{ r: 0, c: 0 }, { r: 6, c: 6 }], exit: { r: 3, c: 2 }, brace: { r: 2, c: 0 } },
-    { start: { r: 3, c: 3 }, cells: [{ r: 6, c: 0 }, { r: 0, c: 6 }], exit: { r: 3, c: 4 }, brace: { r: 4, c: 0 } },
-    { start: { r: 3, c: 3 }, cells: [{ r: 0, c: 6 }, { r: 6, c: 0 }], exit: { r: 3, c: 2 }, brace: { r: 2, c: 6 } },
-    { start: { r: 3, c: 3 }, cells: [{ r: 6, c: 6 }, { r: 0, c: 0 }], exit: { r: 3, c: 4 }, brace: { r: 4, c: 6 } },
-    { start: { r: 3, c: 2 }, cells: [{ r: 0, c: 0 }, { r: 6, c: 6 }], exit: { r: 3, c: 3 }, brace: { r: 2, c: 0 } },
-    { start: { r: 3, c: 4 }, cells: [{ r: 6, c: 0 }, { r: 0, c: 6 }], exit: { r: 3, c: 3 }, brace: { r: 4, c: 0 } },
-    { start: { r: 2, c: 3 }, cells: [{ r: 0, c: 6 }, { r: 6, c: 0 }], exit: { r: 2, c: 2 }, brace: { r: 2, c: 6 } },
-    { start: { r: 4, c: 3 }, cells: [{ r: 6, c: 6 }, { r: 0, c: 0 }], exit: { r: 4, c: 4 }, brace: { r: 4, c: 6 } }
-  ];
   const keptPick = pick && mutations.includes(pick) ? pick : pick ?? mutations[0] ?? null;
   const sets: MutationId[][] = [Array.from(new Set(mutations))];
   if (keptPick && !sets.some((set) => set.length === 1 && set[0] === keptPick)) sets.push([keptPick]);
   if (!sets.some((set) => set.length === 0)) sets.push([]);
 
-  for (const active of sets) {
-    // Never discard the voted-in mutation, even in the degraded single-rule
-    // rescue. A custom test/archive request without a vote keeps its first rule.
-    const activeMutations = keptPick ? (active.includes(keptPick) ? active : [keptPick]) : active;
-    for (let index = 0; index < layouts.length; index++) {
-      const layout = layouts[index] as (typeof layouts)[number];
-      const puzzle = blankPuzzle(dateKey, plan, activeMutations, pick, `${seed}:layout:${index}`);
-      puzzle.grid = Array.from({ length: N }, () => '.......');
-      const grid = puzzle.grid.map((row) => row.split(''));
-      (grid[layout.brace.r] as string[])[layout.brace.c] = '#';
-      puzzle.grid = grid.map((row) => row.join(''));
-      puzzle.start = { ...layout.start };
-      puzzle.cells = [{ ...layout.cells[0] }, { ...layout.cells[1] }];
-      puzzle.exit = { ...layout.exit };
-      // The two cell pickups refill Low Charge. Fifteen charges also leave
-      // plenty of room for the route to the first pickup.
-      puzzle.charge = 15;
+  const wallTargets = [11, 10, 9, 8, 7, 6, 6, 5] as const;
+  let best: { puzzle: Puzzle; score: number } | null = null;
 
-      const result = solve(compileWorld(puzzle), { maxDepth: 40, maxStates: 500_000 });
+  for (const active of sets) {
+    const activeMutations = keptPick
+      ? (active.includes(keptPick) ? active : [keptPick])
+      : active;
+    const base = fallbackPuzzle(dateKey, plan, activeMutations, pick, seed);
+    let bestForSet: { puzzle: Puzzle; score: number } | null = null;
+
+    for (let variant = 0; variant < wallTargets.length; variant++) {
+      const mirrored = variant >= 4 && !activeMutations.includes('TURNTABLES');
+      const transformed = transformSafetyPuzzle(base, variant % 4, mirrored);
+      const candidate = addSafetyMaze(
+        transformed,
+        seed + ':' + activeMutations.join('+'),
+        variant,
+        wallTargets[variant] as number
+      );
+      const result = solve(compileWorld(candidate), { maxDepth: 40, maxStates: 500_000 });
       if (!result.solvable || result.truncated) continue;
-      puzzle.par = result.par;
-      puzzle.solution = result.path.join('');
-      if (hasVerifiedSolution(puzzle)) return puzzle;
+      candidate.par = result.par;
+      candidate.solution = result.path.join('');
+      if (!hasVerifiedSolution(candidate)) continue;
+
+      const world = compileWorld(candidate);
+      const difficulty = difficultyOf(world, initialState(world), candidate.par);
+      const [lo, hi] = parRange(plan.tier, candidate.mutations);
+      const inRange = candidate.par >= lo && candidate.par <= hi;
+      const hard = difficulty >= plan.tier.difficulty;
+      let relevant = false;
+      if (hard && inRange && candidate.mutations.length > 0) {
+        relevant = candidate.mutations.every(
+          (mutation) =>
+            checkMutationImpact(
+              candidate,
+              mutation,
+              candidate.par,
+              Math.min(ABLATION_MAX_STATES, 100_000),
+              result.path
+            ).status === 'matters'
+        );
+      }
+
+      const score =
+        (inRange ? 100_000 : 0) +
+        (hard ? 50_000 : 0) +
+        (relevant ? 25_000 : 0) +
+        Math.min(difficulty, 30) * 100 +
+        Math.min(candidate.par, hi) * 10 +
+        candidate.mutations.length;
+      if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
+      if (relevant && hard && inRange) return candidate;
     }
+
+    if (bestForSet && (!best || bestForSet.score > best.score)) best = bestForSet;
   }
 
-  // All scheduled mutation sets are covered by the single-rule rescue above.
-  // Keep this explicit invariant failure separate from quality rejection.
-  throw new Error(`Safety-net invariant failed for ${dateKey} (${keptPick ?? 'no community pick'})`);
+  if (best) return best.puzzle;
+  throw new Error('Safety-net invariant failed for ' + dateKey + ' (' + (keptPick ?? 'no community pick') + ')');
 }
 
 /**
