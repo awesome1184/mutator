@@ -34,7 +34,7 @@ export type MutationId =
   | 'INERTIA'
   | 'FLOOD'
   | 'PHASE_LAYERS'
-  | 'ROTORS'
+  | 'PURSUER'
   | 'WRAPAROUND'
   | 'SKITTISH_CELLS'
   | 'CRATES'
@@ -96,7 +96,8 @@ export type Puzzle = {
   oneWays: DirTile[];
   vents: DirTile[];
   phaseTiles: LayerTile[];
-  rotors: RotTile[];
+  /** Starting tile for the pursuing sentinel. */
+  pursuerStart?: Coord | null;
   /** Pushable crates (Crates). Optional for puzzles stored before crates existed. */
   crates?: Coord[];
   springs?: Coord[];
@@ -133,12 +134,12 @@ export type GameState = {
   pos: number;
   drone: number;
   echo: number;
-  /** The previous action actually taken (after rotor rotation). */
+  /** Position of the pursuing sentinel, or -1 when absent. */
+  pursuer: number;
+  /** The previous directional action. */
   last: Action | null;
   /** Direction carried by Inertia (null when momentum is reset). */
   inertia: Dir | null;
-  /** Rotor queue: rotation applied to the next directional input. */
-  pendingRot: number;
   /** Where the courier ended the previous turn (Afterimage source). */
   prevPos: number;
   /** Tile that is currently solid hard-light (Afterimage). */
@@ -181,7 +182,7 @@ export type StepEvent =
   | { t: 'tether'; from: number; to: number }
   | { t: 'spinRide'; from: number; to: number }
   | { t: 'hold'; at: number }
-  | { t: 'rotor'; at: number; rot: number }
+  | { t: 'pursuer'; from: number; to: number }
   | { t: 'oneway'; at: number }
   | { t: 'collect'; index: number; at: number }
   | { t: 'doors'; open: boolean; at: number }
