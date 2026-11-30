@@ -2,8 +2,8 @@
 //
 // The only randomness in MUTATOR lives here, and it is fully determined by the
 // date and the day's mutations. Every candidate board is solved exhaustively;
-// a board is only accepted when its par sits in the day's range and every
-// active mutation changes the best route.
+// candidate boards are scored for range, difficulty, and mutation relevance.
+// A deterministic playability fallback protects publication when quality search fails.
 
 import { CELLS, DIRS, N, chebyshev, colOf, idx, manhattan, parseActions, ringOf, rowOf, stepIdx, toCoord, toIdx } from './grid.ts';
 import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
@@ -16,7 +16,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, MutationId, Puzzle } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 7;
+export const GENERATOR_VERSION = 8;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
@@ -1369,15 +1369,101 @@ export type GenerateReport = {
   };
 };
 
+function hasVerifiedSolution(puzzle: Puzzle): boolean {
+  if (!puzzle.solution || puzzle.par < 1) return false;
+  const actions = parseActions(puzzle.solution);
+  if (!actions || actions.length !== puzzle.par) return false;
+  const checked = replay(compileWorld(puzzle), actions);
+  return checked.ok && checked.solved && checked.solvedAt === puzzle.par;
+}
+
+/**
+ * Last-resort playable board. The normal generator and authored fallback both
+ * get first refusal. This layout family strips optional hazards, keeps all
+ * scheduled mutation IDs and the voted pick, and verifies the actual route
+ * against the real engine before returning it.
+ *
+ * The two cells sit in opposite corners. Cell A has a brace wall so Magnetic
+ * Cells can be collected; the corners also prevent Skittish Cells escaping.
+ * All other mutation pieces are intentionally omitted only in this emergency
+ * path, while global rules (Gravity, Inertia, Overclock, etc.) remain active.
+ */
+export function buildSafetyNetPuzzle(
+  dateKey: string,
+  plan: DayPlan,
+  mutations: MutationId[],
+  pick: MutationId | null,
+  seed = `${dateKey}:v${BOARD_SEED_VERSION}:safety`
+): Puzzle {
+  const layouts: {
+    start: Coord;
+    cells: [Coord, Coord];
+    exit: Coord;
+    brace: Coord;
+  }[] = [
+    { start: { r: 3, c: 3 }, cells: [{ r: 0, c: 0 }, { r: 6, c: 6 }], exit: { r: 3, c: 2 }, brace: { r: 2, c: 0 } },
+    { start: { r: 3, c: 3 }, cells: [{ r: 6, c: 0 }, { r: 0, c: 6 }], exit: { r: 3, c: 4 }, brace: { r: 4, c: 0 } },
+    { start: { r: 3, c: 3 }, cells: [{ r: 0, c: 6 }, { r: 6, c: 0 }], exit: { r: 3, c: 2 }, brace: { r: 2, c: 6 } },
+    { start: { r: 3, c: 3 }, cells: [{ r: 6, c: 6 }, { r: 0, c: 0 }], exit: { r: 3, c: 4 }, brace: { r: 4, c: 6 } },
+    { start: { r: 3, c: 2 }, cells: [{ r: 0, c: 0 }, { r: 6, c: 6 }], exit: { r: 3, c: 3 }, brace: { r: 2, c: 0 } },
+    { start: { r: 3, c: 4 }, cells: [{ r: 6, c: 0 }, { r: 0, c: 6 }], exit: { r: 3, c: 3 }, brace: { r: 4, c: 0 } },
+    { start: { r: 2, c: 3 }, cells: [{ r: 0, c: 6 }, { r: 6, c: 0 }], exit: { r: 2, c: 2 }, brace: { r: 2, c: 6 } },
+    { start: { r: 4, c: 3 }, cells: [{ r: 6, c: 6 }, { r: 0, c: 0 }], exit: { r: 4, c: 4 }, brace: { r: 4, c: 6 } }
+  ];
+  const keptPick = pick && mutations.includes(pick) ? pick : pick ?? mutations[0] ?? null;
+  const sets: MutationId[][] = [Array.from(new Set(mutations))];
+  if (keptPick && !sets.some((set) => set.length === 1 && set[0] === keptPick)) sets.push([keptPick]);
+  if (!sets.some((set) => set.length === 0)) sets.push([]);
+
+  for (const active of sets) {
+    // Never discard the voted-in mutation, even in the degraded single-rule
+    // rescue. A custom test/archive request without a vote keeps its first rule.
+    const activeMutations = keptPick ? (active.includes(keptPick) ? active : [keptPick]) : active;
+    for (let index = 0; index < layouts.length; index++) {
+      const layout = layouts[index] as (typeof layouts)[number];
+      const puzzle = blankPuzzle(dateKey, plan, activeMutations, pick, `${seed}:layout:${index}`);
+      puzzle.grid = Array.from({ length: N }, () => '.......');
+      const grid = puzzle.grid.map((row) => row.split(''));
+      (grid[layout.brace.r] as string[])[layout.brace.c] = '#';
+      puzzle.grid = grid.map((row) => row.join(''));
+      puzzle.start = { ...layout.start };
+      puzzle.cells = [{ ...layout.cells[0] }, { ...layout.cells[1] }];
+      puzzle.exit = { ...layout.exit };
+      // The two cell pickups refill Low Charge. Fifteen charges also leave
+      // plenty of room for the route to the first pickup.
+      puzzle.charge = 15;
+
+      const result = solve(compileWorld(puzzle), { maxDepth: 40, maxStates: 500_000 });
+      if (!result.solvable || result.truncated) continue;
+      puzzle.par = result.par;
+      puzzle.solution = result.path.join('');
+      if (hasVerifiedSolution(puzzle)) return puzzle;
+    }
+  }
+
+  // All scheduled mutation sets are covered by the single-rule rescue above.
+  // Keep this explicit invariant failure separate from quality rejection.
+  throw new Error(`Safety-net invariant failed for ${dateKey} (${keptPick ?? 'no community pick'})`);
+}
+
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
-  const requiresDifficulty = dayPlan(dateKey).tier.id === 'warmup';
-  if (!report.relevant || (requiresDifficulty && !report.hard) || report.puzzle.par < 4) {
-    throw new Error(
-      `No mutation-relevant puzzle could be generated for ${dateKey}; refusing to publish an unverified ${report.fallback ? 'fallback' : 'candidate'}. Diagnostics: ${JSON.stringify(report.diagnostics ?? null)}`
-    );
+  // Difficulty and mutation relevance are quality goals, not publication
+  // gates. A playable, engine-verified fallback must always be preferred over
+  // refusing to serve the day's puzzle.
+  if (hasVerifiedSolution(report.puzzle)) return report.puzzle;
+
+  const rescue = buildSafetyNetPuzzle(
+    dateKey,
+    dayPlan(dateKey),
+    report.puzzle.mutations,
+    report.puzzle.communityPick,
+    `${report.puzzle.seed}:final-rescue`
+  );
+  if (!hasVerifiedSolution(rescue)) {
+    throw new Error(`Safety-net solution verification failed for ${dateKey}`);
   }
-  return report.puzzle;
+  return rescue;
 }
 
 export function generateWithReport(dateKey: string, opts: GenerateOptions = {}): GenerateReport {
@@ -1506,26 +1592,25 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     };
   }
 
-  // Keep diagnostics useful even when the emergency board could not be
-  // verified. This report is never returned by generatePuzzle().
-  const res = solve(compileWorld(fb), { maxDepth: 40, maxStates: 300_000 });
-  fb.par = res.solvable && !res.truncated ? res.par : 0;
-  fb.solution = res.solvable && !res.truncated ? res.path.join('') : '';
+  // The authored emergency board can still be blocked by a difficult
+  // combination of globally active rules. Switch to the verified safety-net
+  // family, which keeps the complete mutation set whenever it can solve it.
+  const safety = buildSafetyNetPuzzle(dateKey, plan, mutations, communityPick, seed);
   return {
-    puzzle: fb,
+    puzzle: safety,
     relevant: false,
     hard: false,
     difficulty: 0,
     mutationImpacts: [],
     fallback: true,
     attempts: attempt,
-    statesUsed: used + fallbackStatesUsed + res.explored,
+    statesUsed: used + fallbackStatesUsed,
     diagnostics: {
-      fallbackPar: fb.par,
+      fallbackPar: safety.par,
       inRange: false,
-      mutations: [...mutations],
+      mutations: [...safety.mutations],
       mutationImpacts: [],
-      fallbackSolved: res.solvable && !res.truncated,
+      fallbackSolved: hasVerifiedSolution(safety),
       bestCandidate: bestChecked
         ? {
             par: bestChecked.puzzle.par,
