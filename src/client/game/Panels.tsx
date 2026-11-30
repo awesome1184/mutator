@@ -262,61 +262,80 @@ export function ResultPanel(p: ResultProps) {
   const r = p.result;
   const cardRef = useRef<SVGSVGElement>(null);
   const saveCard = (): void => downloadResultCard(cardRef.current, p.puzzle.number);
+  const mutationGap = 18;
+  const mutationCount = Math.max(p.puzzle.mutations.length, 1);
+  const mutationChipWidth = Math.min(326, (1040 - mutationGap * (mutationCount - 1)) / mutationCount);
+  const mutationRowWidth = mutationCount * mutationChipWidth + mutationGap * (mutationCount - 1);
   return (
     <div className="result">
       <figure className="result-share">
         <svg
           ref={cardRef}
-          className="result-card-art"
-          width="1200"
-          height="630"
-          viewBox="0 0 1200 630"
-          role="img"
-          aria-label={`MUTATOR puzzle ${p.puzzle.number}: ${r.moves} moves, par ${r.par}, ${r.stars} stars.`}
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <rect width="1200" height="630" fill="#3d45c2" />
-          <path d="M0 0H1200V630H0Z" fill="url(#result-grid)" />
-          <defs>
-            <pattern id="result-grid" width="26" height="26" patternUnits="userSpaceOnUse">
-              <path d="M26 0H0V26" fill="none" stroke="#ffffff" strokeOpacity=".075" strokeWidth="1" />
-            </pattern>
-          </defs>
+          cl          <rect width="1200" height="630" fill="#3d45c2" />
+          <circle cx="1090" cy="55" r="220" fill="#ffffff" fillOpacity=".07" />
+          <circle cx="80" cy="610" r="175" fill="#171b73" fillOpacity=".12" />
           <rect x="28" y="28" width="1144" height="574" rx="14" fill="#f7f8fc" />
-          <text x="86" y="112" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="58" fontWeight="900" letterSpacing="-2">MUTATOR</text>
-          <text x="90" y="154" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="22" fontWeight="700">
+
+          <text x="84" y="112" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="58" fontWeight="900" letterSpacing="-2">MUTATOR</text>
+          <text x="86" y="154" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="22" fontWeight="700">
             DAILY PLATE #{padNumber(p.puzzle.number)} · {prettyDate(p.puzzle.dateKey).toUpperCase()}
           </text>
+          <path d="M84 184H1116" stroke="#d6dbef" strokeWidth="2" />
 
-          <text x="84" y="358" fill="#3d45c2" fontFamily="Arial, sans-serif" fontSize="190" fontWeight="900">{r.moves}</text>
-          <text x="98" y="405" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="25" fontWeight="800" letterSpacing="4">MOVES</text>
+          <text x="220" y="350" textAnchor="middle" fill="#3d45c2" fontFamily="Arial, sans-serif" fontSize={r.moves >= 1000 ? 112 : r.moves >= 100 ? 142 : r.moves >= 10 ? 164 : 184} fontWeight="900" letterSpacing="-5">{r.moves}</text>
+          <text x="220" y="402" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="23" fontWeight="800" letterSpacing="4">MOVES</text>
 
-          <path d="M405 204V474" stroke="#d6dbef" strokeWidth="3" />
-          <text x="462" y="262" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="25" fontWeight="800" letterSpacing="3">PAR</text>
-          <text x="458" y="374" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="108" fontWeight="900">{r.par}</text>
-          <text x="462" y="432" fill="#3d45c2" fontFamily="Arial, sans-serif" fontSize="27" fontWeight="800">{verdict(r.moves, r.par, r.clean).toUpperCase()}</text>
-          <g transform="translate(465 472)">
+          <path d="M405 218V464" stroke="#d6dbef" strokeWidth="3" />
+          <text x="562" y="260" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="23" fontWeight="800" letterSpacing="3">PAR</text>
+          <text x="562" y="354" textAnchor="middle" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="104" fontWeight="900">{r.par}</text>
+          <text x="562" y="411" textAnchor="middle" fill="#3d45c2" fontFamily="Arial, sans-serif" fontSize="24" fontWeight="800">{verdict(r.moves, r.par, r.clean).toUpperCase()}</text>
+          <g transform="translate(512 458)">
             {[0, 1, 2].map((k) => (
               <circle key={k} cx={k * 38 + 12} cy="0" r="12" fill={k < r.stars ? "#f2b200" : "none"} stroke="#8a6500" strokeWidth="3" />
             ))}
           </g>
 
-          <g transform="translate(820 184)">
-            <rect x="-22" y="-22" width="280" height="280" rx="15" fill="#e3e7f4" stroke="#c6cce6" strokeWidth="5" />
-            {Array.from({ length: 49 }, (_, i) => (
-              <circle key={i} cx={12 + (i % 7) * 36} cy={12 + Math.floor(i / 7) * 36} r="11" fill="#f7f8fc" stroke="#c6cce6" strokeWidth="2" />
-            ))}
-            <circle cx="48" cy="156" r="17" fill="#ff5a1f" stroke="#b8370c" strokeWidth="5" />
-            <rect x="156" y="12" width="22" height="28" rx="5" fill="#f2b200" stroke="#8a6500" strokeWidth="3" />
-            <rect x="192" y="192" width="22" height="28" rx="5" fill="#f2b200" stroke="#8a6500" strokeWidth="3" />
-            <rect x="190" y="190" width="36" height="36" rx="6" fill="none" stroke="#1d1b45" strokeWidth="5" />
-          </g>
+          <path d="M720 218V464" stroke="#d6dbef" strokeWidth="3" />
+          <rect x="760" y="220" width="356" height="252" rx="18" fill="#eef0fb" />
+          <text x="938" y="270" textAnchor="middle" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="17" fontWeight="800" letterSpacing="2">TWO CELLS. ONE EXIT.</text>
+          <path d="M870 352H890 M970 352H1002" fill="none" stroke="#aab2d4" strokeWidth="6" strokeLinecap="round" />
 
+          <circle cx="835" cy="352" r="36" fill="#fff0bd" stroke="#c58b00" strokeWidth="4" />
+          <rect x="823" y="337" width="24" height="31" rx="4" fill="#f2b200" stroke="#8a6500" strokeWidth="3" />
+          <rect x="830" y="330" width="10" height="8" rx="2" fill="#8a6500" />
+          <path d="M838 341L829 354H837L832 364L844 349H836Z" fill="#ffffff" />
+
+          <circle cx="930" cy="352" r="36" fill="#fff0bd" stroke="#c58b00" strokeWidth="4" />
+          <rect x="918" y="337" width="24" height="31" rx="4" fill="#f2b200" stroke="#8a6500" strokeWidth="3" />
+          <rect x="925" y="330" width="10" height="8" rx="2" fill="#8a6500" />
+          <path d="M933 341L924 354H932L927 364L939 349H931Z" fill="#ffffff" />
+
+          <rect x="1010" y="306" width="58" height="92" rx="8" fill="#25235a" stroke="#3d45c2" strokeWidth="4" />
+          <rect x="1019" y="315" width="40" height="83" rx="4" fill="#3d45c2" />
+          <path d="M1033 354H1050 M1043 346L1051 354L1043 362" fill="none" stroke="#ffffff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="1027" cy="354" r="3" fill="#f2b200" />
+
+          <path d="M84 496H1116" stroke="#d6dbef" strokeWidth="2" />
           {p.puzzle.mutations.map((m, i) => (
-            <g key={m} transform={`translate(${88 + i * 350} 530)`}>
-              <rect width="326" height="48" rx="7" fill="#ffffff" stroke="#d6dbef" strokeWidth="2" />
+            <g
+              key={m}
+              transform={`translate(${(1200 - mutationRowWidth) / 2 + i * (mutationChipWidth + mutationGap)} 530)`}
+            >
+              <rect width={mutationChipWidth} height="48" rx="7" fill="#ffffff" stroke="#d6dbef" strokeWidth="2" />
               <rect width="10" height="48" rx="5" fill={MUTATIONS[m].ink} />
-              <text x="26" y="31" fill="#1d1b45" fontFamily="Arial, sans-serif" fontSize="21" fontWeight="700">{MUTATIONS[m].name}</text>
+              <text
+                x="26"
+                y="31"
+                textLength={Math.max(110, mutationChipWidth - 46)}
+                lengthAdjust="spacingAndGlyphs"
+                fill="#1d1b45"
+                fontFamily="Arial, sans-serif"
+                fontSize="21"
+                fontWeight="700"
+              >{MUTATIONS[m].name}</text>
+            </g>
+          ))}
+          <text x="1116" y="585" textAnchor="end" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="15" fontWeight="700" letterSpacing="1.8">TWO CELLS. ONE EXIT.</text>ontFamily="Arial, sans-serif" fontSize="21" fontWeight="700">{MUTATIONS[m].name}</text>
             </g>
           ))}
           <text x="1110" y="585" textAnchor="end" fill="#565a83" fontFamily="Arial, sans-serif" fontSize="16" fontWeight="700" letterSpacing="2">TWO CELLS. ONE EXIT.</text>
