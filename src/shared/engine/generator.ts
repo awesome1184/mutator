@@ -1479,7 +1479,10 @@ export function generateInfinitePuzzle(tier: TierId, sequence: number): Puzzle {
   const seed = `mutator:infinite:${tier}:${dateKey}:${Date.now()}:${++infiniteSeedCounter}:${Math.random().toString(36).slice(2)}`;
   const plan = dayPlan(dateKey);
   const pick = new SeededRng(`${seed}:mutation`).pick(plan.candidates);
-  return generatePuzzle(dateKey, { pick, seed });
+  const puzzle = generatePuzzle(dateKey, { pick, seed });
+  // Infinite Mode does not use the daily community ballot.
+  puzzle.communityPick = null;
+  return puzzle;
 }
 
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
