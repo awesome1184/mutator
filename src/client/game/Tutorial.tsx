@@ -90,6 +90,7 @@ function AnimatedPlate({ step }: { step: number }) {
               <animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;0.48;0.54;0.96;1" dur="8.4s" repeatCount="indefinite" />
             )}
           </g>
+        </g>
 
         {step === 0 && <circle cx="42" cy="201" r="27" className="tutorial-focus-ring" />}
         {step === 1 && (
