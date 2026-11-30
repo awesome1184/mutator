@@ -1164,6 +1164,8 @@ button.tape:hover .tape-strip {
   stroke: #e5a900;
   stroke-width: 3;
   stroke-dasharray: 4 4;
+  transform-box: fill-box;
+  transform-origin: center;
   animation: tutorial-focus 1.2s ease-in-out infinite;
 }
 
