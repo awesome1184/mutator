@@ -1468,17 +1468,13 @@ const INFINITE_WEEKDAY: Record<TierId, number> = {
   expert: 6,
   anomaly: 0
 };
-let infiniteSeedCounter = 0;
-
 export function generateInfinitePuzzle(tier: TierId, sequence: number): Puzzle {
   const today = todayKey();
   const targetWeekday = INFINITE_WEEKDAY[tier];
   const weekdayOffset = (targetWeekday - weekdayOf(today) + 7) % 7;
   const week = Math.max(1, Math.floor(sequence));
   const dateKey = addDays(today, weekdayOffset + week * 7);
-  const entropy = typeof crypto !== 'undefined' && crypto.getRandomValues
-    ? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
-    : `${Date.now()}:${++infiniteSeedCounter}`;
+  const entropy = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   const seed = `mutator:infinite:${tier}:${dateKey}:${entropy}`;
   const plan = dayPlan(dateKey);
   const pick = new SeededRng(`${seed}:mutation`).pick(plan.candidates);
