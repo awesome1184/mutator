@@ -1327,10 +1327,10 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
     p.grid = [
       '###...#',
       '##....#',
-      '##.##.#',
+      '##....#',
       '...#...',
-      '##.##.#',
-      '##.....',
+      '##....#',
+      '##....#',
       '###...#'
     ];
     p.start = { r: 3, c: 0 };
