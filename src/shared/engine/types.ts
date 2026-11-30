@@ -35,6 +35,8 @@ export type MutationId =
   | 'FLOOD'
   | 'PHASE_LAYERS'
   | 'PURSUER'
+  /** Retained only to replay frozen v8 daily puzzles. */
+  | 'ROTORS'
   | 'WRAPAROUND'
   | 'SKITTISH_CELLS'
   | 'CRATES'
@@ -96,6 +98,8 @@ export type Puzzle = {
   oneWays: DirTile[];
   vents: DirTile[];
   phaseTiles: LayerTile[];
+  /** Legacy rotor tiles retained for frozen v8 puzzles. */
+  rotors?: RotTile[];
   /** Starting tile for the pursuing sentinel. */
   pursuerStart?: Coord | null;
   /** Pushable crates (Crates). Optional for puzzles stored before crates existed. */
@@ -140,6 +144,8 @@ export type GameState = {
   last: Action | null;
   /** Direction carried by Inertia (null when momentum is reset). */
   inertia: Dir | null;
+  /** Queued input rotation, retained for frozen v8 Rotor puzzles. */
+  pendingRot: number;
   /** Where the courier ended the previous turn (Afterimage source). */
   prevPos: number;
   /** Tile that is currently solid hard-light (Afterimage). */
@@ -183,6 +189,7 @@ export type StepEvent =
   | { t: 'spinRide'; from: number; to: number }
   | { t: 'hold'; at: number }
   | { t: 'pursuer'; from: number; to: number }
+  | { t: 'rotor'; at: number; rot: number }
   | { t: 'oneway'; at: number }
   | { t: 'collect'; index: number; at: number }
   | { t: 'doors'; open: boolean; at: number }

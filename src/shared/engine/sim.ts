@@ -80,6 +80,7 @@ export function initialState(w: World): GameState {
     pursuer: w.pursuerStart,
     last: null,
     inertia: null,
+    pendingRot: 0,
     prevPos: w.start,
     after: -1,
     doorsOpen: false,
@@ -106,6 +107,7 @@ type Ctx = {
   drone: number;
   echo: number;
   pursuer: number;
+  pendingRot: number;
   after: number;
   doorsOpen: boolean;
   got: number;
@@ -183,15 +185,106 @@ function blocked(ctx: Ctx, i: number, dir: Dir | null, who: Mover, sight = false
   return false;
 }
 
-function pursuerDistance(w: World, a: number, b: number): number {
+function pursuerAdjacent(w: World, a: number, b: number): boolean {
   const offset = delta(a, b, w.has.WRAPAROUND === true);
-  return Math.abs(offset.dr) + Math.abs(offset.dc);
+  const dr = Math.abs(offset.dr);
+  const dc = Math.abs(offset.dc);
+  // v9 used cardinal adjacency. v10 includes diagonals so an edge-side
+  // approach does not force the sentinel into the courier's only exit lane.
+  return w.puzzle.v >= 10 ? Math.max(dr, dc) <= 1 : dr + dc <= 1;
 }
 
-/** Move the sentinel one shortest-path step toward the courier, stopping adjacent. */
+type PursuerPath = { position: number; path: number[] };
+
+/** Resolve movement tiles the sentinel enters, using the courier's tile-effect order. */
+function settlePursuerTiles(ctx: Ctx, start: number, travelIn: Dir): PursuerPath {
+  const w = ctx.w;
+  const L = ctx.L;
+  let position = start;
+  let travel = travelIn;
+  const path = [start];
+  const visited = new Set(path);
+  const beltsUsed = new Set<number>();
+  const ventsUsed = new Set<number>();
+  const reflectorsUsed = new Set<number>();
+  const springsUsed = new Set<number>();
+  const iceUsed = new Set<number>();
+  let portalUsed = false;
+
+  const enter = (to: number, dir: Dir): boolean => {
+    if (to < 0 || visited.has(to) || blocked(ctx, to, dir, 'pursuer')) return false;
+    position = to;
+    path.push(to);
+    visited.add(to);
+    travel = dir;
+    return true;
+  };
+
+  for (let iter = 0; iter < 24; iter++) {
+    if (w.has.MUD && L.mud[position]) break;
+    let moved = false;
+
+    if (w.has.PORTALS && !portalUsed) {
+      const label = w.portalAt[position] as number;
+      if (label >= 0) {
+        const destination = w.portalPos[portalPartner(label, portalMode(ctx.turn))] as number;
+        if (destination >= 0 && enter(destination, travel)) {
+          portalUsed = true;
+          moved = true;
+        }
+      }
+    }
+
+    if (w.has.CONVEYOR) {
+      const conveyor = L.conv[position] as number;
+      if (conveyor >= 0 && !beltsUsed.has(position)) {
+        beltsUsed.add(position);
+        const dir = DIRS[conveyor] as Dir;
+        if (enter(nb(w, position, dir), dir)) moved = true;
+      }
+    }
+
+    if (w.has.VENTILATION && !moved && ventsActive(ctx.turn)) {
+      const vent = L.vent[position] as number;
+      if (vent >= 0 && !ventsUsed.has(position)) {
+        ventsUsed.add(position);
+        const dir = DIRS[vent] as Dir;
+        if (enter(nb(w, position, dir), dir)) moved = true;
+      }
+    }
+
+    if (w.has.REFLECTORS && !moved && travel) {
+      const reflector = L.refl[position] as number;
+      if (reflector !== 0 && !reflectorsUsed.has(position)) {
+        reflectorsUsed.add(position);
+        const dir = rotateDir(travel, reflector);
+        if (enter(nb(w, position, dir), dir)) moved = true;
+      }
+    }
+
+    if (w.has.SPRINGS && !moved && travel && L.spring[position] && !springsUsed.has(position)) {
+      springsUsed.add(position);
+      const mid = nb(w, position, travel);
+      const landing = mid >= 0 ? nb(w, mid, travel) : -1;
+      if (enter(landing, travel)) moved = true;
+    }
+
+    if (w.has.CRYO_SLICK && !moved && travel && L.ice[position] && !iceUsed.has(position)) {
+      iceUsed.add(position);
+      if (enter(nb(w, position, travel), travel)) moved = true;
+    }
+
+    if (!moved) break;
+  }
+
+  return { position, path };
+}
+
+/** Move the sentinel along the shortest route to a safe one-tile perimeter. */
 function advancePursuer(ctx: Ctx): void {
   const start = ctx.pursuer;
-  if (start < 0 || pursuerDistance(ctx.w, start, ctx.pos) <= 1) return;
+  const legacy = ctx.w.puzzle.v < 10;
+  if (start < 0 || pursuerAdjacent(ctx.w, start, ctx.pos)) return;
 
   const seen = new Uint8Array(CELLS);
   const firstDir = new Int8Array(CELLS).fill(-1);
@@ -204,15 +297,18 @@ function advancePursuer(ctx: Ctx): void {
     for (let k = 0; k < DIRS.length; k++) {
       const dir = DIRS[k] as Dir;
       const next = nb(ctx.w, here, dir);
-      if (next < 0 || seen[next] || blocked(ctx, next, dir, 'pursuer')) continue;
+      if (next < 0 || blocked(ctx, next, dir, 'pursuer')) continue;
 
-      seen[next] = 1;
-      firstDir[next] = here === start ? k : (firstDir[here] as number);
-      if (pursuerDistance(ctx.w, next, ctx.pos) === 1) {
-        chosen = firstDir[next] as number;
+      const settled = legacy ? { position: next, path: [next] } : settlePursuerTiles(ctx, next, dir);
+      const destination = settled.position;
+      if (seen[destination]) continue;
+      seen[destination] = 1;
+      firstDir[destination] = here === start ? k : (firstDir[here] as number);
+      if (pursuerAdjacent(ctx.w, destination, ctx.pos)) {
+        chosen = firstDir[destination] as number;
         break;
       }
-      queue.push(next);
+      queue.push(destination);
     }
   }
 
@@ -222,6 +318,16 @@ function advancePursuer(ctx: Ctx): void {
   if (next < 0 || blocked(ctx, next, dir, 'pursuer')) return;
   ctx.pursuer = next;
   ctx.events.push({ t: 'pursuer', from: start, to: next });
+
+  if (!legacy) {
+    const settled = settlePursuerTiles(ctx, next, dir);
+    let from = next;
+    for (const to of settled.path.slice(1)) {
+      ctx.pursuer = to;
+      ctx.events.push({ t: 'pursuer', from, to });
+      from = to;
+    }
+  }
 }
 
 function collectAt(ctx: Ctx, at: number): void {
@@ -497,6 +603,14 @@ function resolveTileEffects(ctx: Ctx, travelIn: Dir | null): void {
       }
     }
 
+    if (w.has.ROTORS && !moved) {
+      const rotor = L.rotor[ctx.pos] as number;
+      if (rotor !== 0 && markUsed(ctx.pos, 8)) {
+        ctx.pendingRot = rotor;
+        ctx.events.push({ t: 'rotor', at: ctx.pos, rot: rotor });
+      }
+    }
+
     if (w.has.SPRINGS && !moved && travel && L.spring[ctx.pos] && markUsed(ctx.pos, 16)) {
       // A spring throws you two tiles onward, over whatever is in between.
       const p = ctx.pos;
@@ -599,7 +713,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
   const turn = s.turn;
   const L = layerFor(w, turn);
   const hold = action === 'W';
-  const moveDir: Dir | null = hold ? null : (action as Dir);
+  const moveDir: Dir | null = hold ? null : s.pendingRot ? rotateDir(action as Dir, s.pendingRot) : (action as Dir);
 
   const ctx: Ctx = {
     w,
@@ -609,6 +723,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
     drone: s.drone,
     echo: s.echo,
     pursuer: s.pursuer,
+    pendingRot: hold || s.stuck ? s.pendingRot : 0,
     after: s.after,
     doorsOpen: s.doorsOpen,
     got: s.got,
@@ -876,6 +991,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
       pursuer: ctx.pursuer,
       last: moved ?? 'W',
       inertia: w.has.INERTIA && moved ? moved : null,
+      pendingRot: ctx.pendingRot,
       prevPos: pos,
       after,
       doorsOpen: ctx.doorsOpen,
@@ -1086,7 +1202,7 @@ function fitsNumber(w: World): boolean {
   if (w.has.DECAY || w.has.INFECTION || w.has.CRATES || w.has.PUCKS || w.has.SKITTISH_CELLS) return false;
   if (w.keyAt.some((k) => k >= 4) || w.lockAt.some((k) => k >= 4)) return false;
   const bits =
-    (w.timed ? 8 : 0) + 39 + (w.has.AFTERIMAGE ? 6 : 0) + (w.has.PAINT ? 2 : 0) + (w.has.KEYS ? 11 : 0) + (w.has.MUD ? 1 : 0) + (w.has.LOW_CHARGE ? 4 : 0);
+    (w.timed ? 8 : 0) + 41 + (w.has.AFTERIMAGE ? 6 : 0) + (w.has.PAINT ? 2 : 0) + (w.has.KEYS ? 11 : 0) + (w.has.MUD ? 1 : 0) + (w.has.LOW_CHARGE ? 4 : 0);
   return bits <= 52;
 }
 
@@ -1101,6 +1217,7 @@ export function stateKey(w: World, s: GameState): string | number {
     k = k * 64 + (s.pursuer + 1); // 6
     k = k * 8 + (s.last ? (ACTION_CODE[s.last] as number) : 0); // 3
     k = k * 8 + (s.inertia ? (ACTION_CODE[s.inertia] as number) : 0); // 3
+    k = k * 4 + (s.pendingRot + 1); // 2
     k = k * 64 + (s.after + 1); // 6
     k = k * 2 + (s.doorsOpen ? 1 : 0); // 1
     if (w.has.AFTERIMAGE) k = k * 64 + (s.prevPos + 1); // 6
@@ -1112,7 +1229,7 @@ export function stateKey(w: World, s: GameState): string | number {
   }
   let k =
     (w.timed ? s.turn : 0) +
-    ',' + s.pos + ',' + s.got + ',' + s.drone + ',' + s.echo + ',' + s.pursuer + ',' + (s.last ?? '-') + (s.inertia ?? '-') +
+    ',' + s.pos + ',' + s.got + ',' + s.drone + ',' + s.echo + ',' + s.pursuer + ',' + (s.last ?? '-') + (s.inertia ?? '-') + s.pendingRot +
     ',' + s.after + (s.doorsOpen ? 'o' : 'c');
   if (w.has.AFTERIMAGE) k += ',' + s.prevPos;
   if (w.has.SKITTISH_CELLS) k += ',c' + s.cells.join('.');
