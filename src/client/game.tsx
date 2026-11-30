@@ -11,6 +11,7 @@ import { previewActions } from '../shared/engine/forecast.ts';
 import { parseActions } from '../shared/engine/grid.ts';
 import { MUTATIONS } from '../shared/engine/mutations.ts';
 import { TIERS } from '../shared/engine/schedule.ts';
+import type { GenerationProgress } from '../shared/engine/generator.ts';
 import type { Action, MutationId, Puzzle, StepEvent, TierId } from '../shared/engine/types.ts';
 import { shareText } from '../shared/scoring.ts';
 import { getApi, STANDALONE } from './lib/api.ts';
@@ -41,6 +42,64 @@ function requestedDate(): string | undefined {
 
 function infiniteSeed(): string {
   return Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+}
+
+type InfiniteWorkerRequest = { id: number; tier: TierId; index: number; seed: string };
+type InfiniteWorkerResponse =
+  | { type: 'progress'; id: number; progress: GenerationProgress }
+  | { type: 'result'; id: number; puzzle: Puzzle }
+  | { type: 'error'; id: number; message: string };
+
+type InfiniteWorkerTask = { promise: Promise<Puzzle>; cancel: () => void };
+
+function startInfiniteWorker(
+  request: InfiniteWorkerRequest,
+  onProgress: (progress: GenerationProgress) => void
+): InfiniteWorkerTask {
+  const worker = new Worker(new URL('./workers/infinite.worker.ts', import.meta.url), { type: 'module' });
+  let settled = false;
+  let resolveResult: (puzzle: Puzzle) => void = () => undefined;
+  let rejectResult: (error: Error) => void = () => undefined;
+  const promise = new Promise<Puzzle>((resolve, reject) => {
+    resolveResult = resolve;
+    rejectResult = reject;
+  });
+
+  const finish = (complete: () => void): void => {
+    if (settled) return;
+    settled = true;
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.terminate();
+    complete();
+  };
+
+  worker.onmessage = (event: MessageEvent<InfiniteWorkerResponse>): void => {
+    const message = event.data;
+    if (message.id !== request.id) return;
+    if (message.type === 'progress') {
+      onProgress(message.progress);
+    } else if (message.type === 'result') {
+      finish(() => resolveResult(message.puzzle));
+    } else {
+      finish(() => rejectResult(new Error(message.message)));
+    }
+  };
+
+  worker.onerror = (event: ErrorEvent): void => {
+    finish(() => rejectResult(new Error(event.message || 'The puzzle generator worker stopped unexpectedly.')));
+  };
+
+  try {
+    worker.postMessage(request);
+  } catch (error) {
+    finish(() => rejectResult(error instanceof Error ? error : new Error(String(error))));
+  }
+
+  return {
+    promise,
+    cancel: () => finish(() => rejectResult(new Error('Puzzle generation cancelled.')))
+  };
 }
 
 function buzz(pattern: number | number[]): void {
@@ -156,6 +215,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   const [infinite, setInfinite] = useState<{ tier: TierId; index: number } | null>(null);
   const [infiniteResult, setInfiniteResult] = useState<{ moves: number; rewinds: number } | null>(null);
   const [generatingInfinite, setGeneratingInfinite] = useState(false);
+  const [infiniteProgress, setInfiniteProgress] = useState<GenerationProgress>({ phase: 'building' });
   const reducedMotion = useMemo(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, []);
   const loggedIn = !!data.user.name;
   const solvedOfficially = !!data.result;
@@ -197,7 +257,14 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   const { world, run, state } = game;
   const previews = useMemo(() => previewActions(world, state), [world, state]);
   const infiniteGenerationRef = useRef(0);
+  const infiniteWorkerRef = useRef<InfiniteWorkerTask | null>(null);
   const dailySnapshotRef = useRef<{ puzzle: Puzzle; practice: boolean; lastResult: Result | null; sheet: SheetId } | null>(null);
+
+  useEffect(() => () => {
+    infiniteGenerationRef.current++;
+    infiniteWorkerRef.current?.cancel();
+    infiniteWorkerRef.current = null;
+  }, []);
 
   const loadInfinite = async (tier: TierId, index: number): Promise<void> => {
     if (generatingInfinite) return;
@@ -205,12 +272,20 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
     const enteringFromDaily = infinite === null;
     if (enteringFromDaily) dailySnapshotRef.current = { puzzle, practice, lastResult, sheet };
     setGeneratingInfinite(true);
+    setInfiniteProgress({ phase: 'building' });
     setSheet(null);
-    // Let the loading state paint before the generator starts its search.
+    // Let the loading card paint before the worker begins its search.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
     try {
-      const { generateInfinitePuzzle } = await import('../shared/engine/generator.ts');
-      const nextPuzzle = generateInfinitePuzzle(tier, index, infiniteSeed());
+      const task = startInfiniteWorker(
+        { id: generationId, tier, index, seed: infiniteSeed() },
+        (progress) => {
+          if (generationId === infiniteGenerationRef.current) setInfiniteProgress(progress);
+        }
+      );
+      infiniteWorkerRef.current = task;
+      const nextPuzzle = await task.promise;
+      if (infiniteWorkerRef.current === task) infiniteWorkerRef.current = null;
       if (generationId !== infiniteGenerationRef.current) return;
       setInfinite({ tier, index });
       setPuzzle(nextPuzzle);
@@ -223,6 +298,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
       setReplaying(false);
     } catch (e) {
       if (generationId === infiniteGenerationRef.current) {
+        infiniteWorkerRef.current = null;
         if (enteringFromDaily) dailySnapshotRef.current = null;
         showToast(e instanceof Error ? e.message : 'Could not generate an Infinite Mode puzzle.');
       }
@@ -233,6 +309,8 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
 
   const returnToDaily = (): void => {
     infiniteGenerationRef.current++;
+    infiniteWorkerRef.current?.cancel();
+    infiniteWorkerRef.current = null;
     const daily = dailySnapshotRef.current;
     dailySnapshotRef.current = null;
     setInfinite(null);
@@ -668,9 +746,48 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           />
         </Sheet>
       )}
-      {generatingInfinite && <div className="infinite-generating" role="status">Generating a fresh puzzle…</div>}
+      {generatingInfinite && <InfiniteGenerationStatus progress={infiniteProgress} />}
       <Toasts />
     </main>
+  );
+}
+
+const GENERATION_PHASES: { id: GenerationProgress['phase']; label: string }[] = [
+  { id: 'building', label: 'Building the board' },
+  { id: 'solving', label: 'Solving the puzzle' },
+  { id: 'checking', label: 'Checking mutation interactions' },
+  { id: 'verifying', label: 'Verifying difficulty' }
+];
+
+function InfiniteGenerationStatus({ progress }: { progress: GenerationProgress }) {
+  const active = GENERATION_PHASES.findIndex((phase) => phase.id === progress.phase);
+  return (
+    <div className="infinite-generating" role="status" aria-live="polite">
+      <div className="infinite-generating-head">
+        <span className="infinite-spinner" aria-hidden="true" />
+        <div>
+          <strong>Generating a fresh puzzle</strong>
+          <p>{GENERATION_PHASES[active]?.label ?? 'Preparing the puzzle'}</p>
+        </div>
+      </div>
+      <ol className="infinite-generation-phases" aria-label="Generation stages">
+        {GENERATION_PHASES.map((phase, index) => (
+          <li
+            key={phase.id}
+            className={index < active ? 'complete' : index === active ? 'active' : undefined}
+            aria-current={index === active ? 'step' : undefined}
+          >
+            <span>{index < active ? '✓' : String(index + 1)}</span>
+            {phase.label}
+          </li>
+        ))}
+      </ol>
+      {progress.attempt !== undefined && (
+        <p className="infinite-generation-attempt">
+          Candidate {progress.attempt} of {progress.maxAttempts ?? '—'}
+        </p>
+      )}
+    </div>
   );
 }
 
