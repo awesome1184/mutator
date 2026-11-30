@@ -81,6 +81,7 @@ function describeTile(w: World, s: GameState, tiles: TileView[], i: number): str
     out.push('Edge tile. Moving off the board here brings you in on the opposite side.');
   if (s.drone === i) out.push('Mirror drone. Moves the opposite way to you. Solid.');
   if (s.echo === i) out.push('Echo. Repeats your previous move one move later. Solid.');
+  if (s.pursuer === i) out.push('Pursuer. Advances one tile along a shortest route toward you after each turn. Stops adjacent and blocks movement.');
   if (t.exit) {
     out.push(t.exit.open ? 'Exit, open. Step on it to finish.' : 'Exit, locked. It opens once you have both cells.');
     if (t.exit.leaves) out.push(`It moves to the next hatch in ${t.exit.leaves} ${t.exit.leaves === 1 ? 'move' : 'moves'}.`);
@@ -109,7 +110,6 @@ function describeTile(w: World, s: GameState, tiles: TileView[], i: number): str
   if (t.oneway) out.push(`One-way gate. You can only enter it moving ${DIR_WORD[t.oneway]}.`);
   if (t.vent) out.push(`Vent, ${t.vent.live ? 'blowing this move' : 'off this move'}. Pushes you 1 tile ${DIR_WORD[t.vent.dir]} on odd moves.`);
   if (t.phase) out.push(`Layer ${t.phase.layer + 1} block, ${t.phase.solid ? 'solid right now' : 'open right now'}.`);
-  if (t.rotor) out.push(`Rotor. Twists your next move ${t.rotor > 0 ? 'clockwise' : 'anticlockwise'}.`);
   if (t.spring) out.push('Spring. Land on it and it throws you 2 more tiles the way you were going, over anything in between.');
   if (t.splash !== null) out.push(`${PAINT_WORD[t.splash] === 'green' ? 'Green' : 'Violet'} paint. Walk onto it to turn ${PAINT_WORD[t.splash]}.`);
   if (t.barrier)
@@ -151,7 +151,6 @@ type TileView = {
   oneway: Dir | null;
   vent: { dir: Dir; live: boolean } | null;
   phase: { layer: number; solid: boolean } | null;
-  rotor: number;
   spring: boolean;
   splash: number | null;
   barrier: { color: number; pass: boolean } | null;
@@ -220,7 +219,6 @@ function buildTiles(w: World, s: GameState): TileView[] {
       oneway: (L.oneway[i] as number) >= 0 ? (DIRS[L.oneway[i] as number] as Dir) : null,
       vent: (L.vent[i] as number) >= 0 ? { dir: DIRS[L.vent[i] as number] as Dir, live: vLive } : null,
       phase: (L.phase[i] as number) >= 0 ? { layer: L.phase[i] as number, solid: L.phase[i] === layer } : null,
-      rotor: L.rotor[i] as number,
       spring: L.spring[i] === 1,
       splash: (L.paintPad[i] as number) >= 0 ? (L.paintPad[i] as number) : null,
       barrier: (L.paintGate[i] as number) >= 0 ? { color: L.paintGate[i] as number, pass: s.paint === (L.paintGate[i] as number) + 1 } : null,
@@ -411,13 +409,6 @@ function Tile({ t }: { t: TileView }) {
           <path d={t.refl > 0 ? 'M24 76L76 24' : 'M24 24l52 52'} className="prism-face" />
           <path d={t.refl > 0 ? 'M62 66a16 16 0 01-22-4' : 'M38 66a16 16 0 0022-4'} />
           <path d={t.refl > 0 ? 'M44 58l-4 4 5 3' : 'M56 58l4 4-5 3'} />
-        </g>
-      )}
-
-      {t.rotor !== 0 && (
-        <g className="rotor" transform={t.rotor < 0 ? 'translate(100 0) scale(-1 1)' : undefined}>
-          <path d="M70 50a20 20 0 11-6-14" />
-          <path d="M66 26l-2 10 10 2" />
         </g>
       )}
 
@@ -1122,6 +1113,15 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
             <svg viewBox="0 0 100 100" aria-hidden="true">
               <path d="M50 16l30 34-30 34-30-34z" />
               <path d="M50 16v68" className="drone-seam" />
+            </svg>
+          </div>
+        )}
+        {state.pursuer >= 0 && (
+          <div className="entity drone pursuer" style={{ ...pct(state.pursuer), color: MUTATIONS.PURSUER.ink }}>
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <path d="M50 10l34 20v30L50 90 16 60V30z" />
+              <circle cx="50" cy="50" r="11" />
+              <path d="M34 70h32" className="drone-seam" />
             </svg>
           </div>
         )}
