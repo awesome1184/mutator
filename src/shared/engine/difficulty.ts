@@ -275,10 +275,15 @@ export function difficultyScore(each: readonly (number | null)[], par: number): 
   // A reference bot that fails to find a solution has not demonstrated that
   // the puzzle is hard; it may have hit a search limit or a heuristic blind spot.
   // Only completed runs contribute to the difficulty score.
-  const over = (n: number | null | undefined, cap: number): number =>
-    n === null || n === undefined ? 0 : Math.min(cap, Math.max(0, n - par));
-  const greedy = Math.min(over(each[0], 6), over(each[1], 6), over(each[2], 6));
-  return greedy + 2 * over(each[3], 4) + 3 * over(each[4], 4);
+  const over = (n: number | null | undefined, cap: number): number | null =>
+    n === null || n === undefined ? null : Math.min(cap, Math.max(0, n - par));
+  const greedyRuns = [over(each[0], 6), over(each[1], 6), over(each[2], 6)].filter(
+    (n): n is number => n !== null
+  );
+  // Ignore failed runs when comparing the greedy players; a failed bot is not
+  // evidence that the puzzle requires more moves.
+  const greedy = greedyRuns.length > 0 ? Math.min(...greedyRuns) : 0;
+  return greedy + 2 * (over(each[3], 4) ?? 0) + 3 * (over(each[4], 4) ?? 0);
 }
 
 /** The difficulty score of a board whose par is known. */
