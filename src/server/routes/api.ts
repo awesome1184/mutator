@@ -157,7 +157,7 @@ api.post('/comment', async (c) => {
         return c.json<ActionResponse>({ ok: false, message: 'The sticky comment thread is not ready yet. Please try again.' });
       }
       await reddit.submitComment({
-        id: targetId,
+        id: targetId as `t1_${string}` | `t3_${string}`,
         text: commentText({ number: puzzle.number, mutations: puzzle.mutations, ...result }),
         runAs: 'USER'
       });

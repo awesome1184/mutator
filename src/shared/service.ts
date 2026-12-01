@@ -505,8 +505,8 @@ export async function getArchive(env: Env, count = 21): Promise<ArchiveEntry[]> 
   const posts = await env.kv.hGetAll(K.dayPost);
   const dates = Array.from({ length: count }, (_, k) => addDays(today, -k));
   const puzzles = await Promise.all(dates.map((date) => readFrozenPuzzle(env.kv, date)));
-  const entries = await Promise.all(
-    dates.map(async (date, idx) => {
+  const entries: (ArchiveEntry | null)[] = await Promise.all(
+    dates.map(async (date, idx): Promise<ArchiveEntry | null> => {
       const p = puzzles[idx];
       if (!p) return null;
       const [solvers, mine] = await Promise.all([
@@ -520,7 +520,7 @@ export async function getArchive(env: Env, count = 21): Promise<ArchiveEntry[]> 
         postId: posts[date] ?? null,
         solvers: Number(solvers ?? 0),
         myStars: mine ? (JSON.parse(mine) as Result).stars : null
-      } satisfies ArchiveEntry;
+      };
     })
   );
   const out = entries.filter((e): e is ArchiveEntry => e !== null);
