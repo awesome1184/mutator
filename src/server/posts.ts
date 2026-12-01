@@ -35,9 +35,12 @@ async function ensureShareThread(env: Env, date: string, postId: string): Promis
 export async function ensureDailyPost(env: Env, date = todayKey(env.now())): Promise<DailyPost> {
   const lockKey = `lock:daily-post:${date}`;
   const token = randomUUID();
-  const acquired = await env.kv.set(lockKey, token, { nx: true, exMs: 60_000 });
+  await env.kv.set(lockKey, token, { nx: true, exMs: 60_000 });
+  // Devvit's SET+NX response is not a reliable ownership indicator; read the
+  // unique token back to establish that this invocation owns the lease.
+  const ownsLock = (await env.kv.get(lockKey)) === token;
 
-  if (!acquired) {
+  if (!ownsLock) {
     for (let i = 0; i < 24; i++) {
       await new Promise((resolve) => setTimeout(resolve, 250));
       const existing = await postFor(env.kv, date);

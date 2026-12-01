@@ -152,8 +152,8 @@ api.post('/comment', async (c) => {
 
     const lockKey = `lock:comment:${date}:${name}`;
     const token = randomUUID();
-    const acquired = await env.kv.set(lockKey, token, { nx: true, exMs: 60_000 });
-    if (!acquired) {
+    await env.kv.set(lockKey, token, { nx: true, exMs: 60_000 });
+    if ((await env.kv.get(lockKey)) !== token) {
       return c.json<ActionResponse>({ ok: false, message: 'Your result is already being posted. Please wait.' }, 409);
     }
 
