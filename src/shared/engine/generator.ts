@@ -1018,7 +1018,9 @@ function evaluate(
   const inRange = res.par >= lo && res.par <= hi;
   const par = res.par;
   const difficulty = difficultyScore(naive.each, par);
-  const hard = difficulty >= tier.difficulty;
+  const withinMax = tier.maxDifficulty === undefined || difficulty <= tier.maxDifficulty;
+  // A candidate outside the tier's upper bound is not difficulty-qualified.
+  const hard = difficulty >= tier.difficulty && withinMax;
   const slack = naive.each.reduce<number>((sum, n) => sum + (n === null ? 15 : Math.min(15, n - par)), 0);
 
   const trace = replay(w, res.path);
@@ -2000,13 +2002,15 @@ export function generateInfinitePuzzle(
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
   const plan = dayPlan(dateKey);
-  const requireAnomalyQuality = plan.tier.id === 'anomaly';
   opts.onProgress?.({ phase: 'verifying' });
-  // Lower tiers may use a simple playable rescue. Anomaly may not: its
-  // three-rule daily board must pass both the difficulty and ablation gates.
+
+  // Nothing is published merely because it has a valid route. Every tier must
+  // satisfy the same par, mutation-relevance, and difficulty-band requirements.
   if (
     hasVerifiedSolution(report.puzzle) &&
-    (!requireAnomalyQuality || (report.relevant && report.hard && report.diagnostics?.inRange !== false))
+    report.relevant &&
+    report.hard &&
+    report.diagnostics?.inRange !== false
   ) return report.puzzle;
 
   opts.onProgress?.({ phase: 'solving' });
@@ -2021,7 +2025,6 @@ export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puz
   if (!hasVerifiedSolution(rescue)) {
     throw new Error('Safety-net solution verification failed for ' + dateKey);
   }
-  if (!requireAnomalyQuality) return rescue;
 
   const rescueBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
   const rescueQuality = evaluate(
@@ -2033,8 +2036,14 @@ export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puz
     300_000,
     opts.onProgress
   );
-  if (!rescueQuality || !rescueQuality.relevant || !rescueQuality.hard || !rescueQuality.inRange || !hasVerifiedSolution(rescueQuality.puzzle)) {
-    throw new Error('No difficulty-qualified safety-net puzzle for ' + dateKey + ' (' + rescue.mutations.join('+') + ')');
+  if (
+    !rescueQuality ||
+    !rescueQuality.relevant ||
+    !rescueQuality.hard ||
+    !rescueQuality.inRange ||
+    !hasVerifiedSolution(rescueQuality.puzzle)
+  ) {
+    throw new Error('No quality-qualified puzzle available for ' + dateKey + ' (' + rescue.mutations.join('+') + ')');
   }
   return rescueQuality.puzzle;
 }

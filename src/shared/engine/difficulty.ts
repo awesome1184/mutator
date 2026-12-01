@@ -272,7 +272,11 @@ export function naivePath(w: World, start: GameState, cap: number): number[] {
  * lines ahead doesn't find it either.
  */
 export function difficultyScore(each: readonly (number | null)[], par: number): number {
-  const over = (n: number | null | undefined, cap: number): number => (n === null || n === undefined ? cap : Math.min(cap, Math.max(0, n - par)));
+  // A reference bot that fails to find a solution has not demonstrated that
+  // the puzzle is hard; it may have hit a search limit or a heuristic blind spot.
+  // Only completed runs contribute to the difficulty score.
+  const over = (n: number | null | undefined, cap: number): number =>
+    n === null || n === undefined ? 0 : Math.min(cap, Math.max(0, n - par));
   const greedy = Math.min(over(each[0], 6), over(each[1], 6), over(each[2], 6));
   return greedy + 2 * over(each[3], 4) + 3 * over(each[4], 4);
 }

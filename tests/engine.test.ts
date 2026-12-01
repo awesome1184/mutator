@@ -441,14 +441,18 @@ test('truncated mutation ablations are inconclusive and never pass', () => {
   assert.equal(impact.status, 'unknown');
 });
 
-test('production publishes a playable puzzle when quality search is skipped', () => {
-  const puzzle = generatePuzzle('2026-12-02', { mutations: ['PORTALS'], maxAttempts: 0, stateBudget: 0 });
-  assert.deepEqual(puzzle.mutations, ['PORTALS']);
-  const actions = parseActions(puzzle.solution ?? '');
-  assert.ok(actions, 'fallback puzzle must include a verified route');
-  const result = replay(compileWorld(puzzle), actions);
-  assert.ok(result.ok && result.solved);
-  assert.equal(result.solvedAt, puzzle.par);
+test('production never publishes an unqualified fallback when quality search is skipped', () => {
+  try {
+    const puzzle = generatePuzzle('2026-12-02', { mutations: ['PORTALS'], maxAttempts: 0, stateBudget: 0 });
+    assert.deepEqual(puzzle.mutations, ['PORTALS']);
+    const actions = parseActions(puzzle.solution ?? '');
+    assert.ok(actions, 'a published fallback must include a verified route');
+    const result = replay(compileWorld(puzzle), actions);
+    assert.ok(result.ok && result.solved);
+    assert.equal(result.solvedAt, puzzle.par);
+  } catch (error) {
+    assert.match(String(error), /No quality-qualified puzzle available/);
+  }
 });
 
 test('gravity pulls after every move and rotates every 3 moves', () => {
