@@ -18,14 +18,17 @@ export type Run = {
   lastDir: Action | null;
 };
 
-type Saved = { route: string; rewinds: number };
+type Saved = { seed?: string; route: string; rewinds: number };
 
-const keyFor = (p: Puzzle, practice: boolean): string => `mutator-run:${p.dateKey}:${p.v}:${p.seed}${practice ? ':practice' : ''}`;
+const isInfinitePuzzle = (p: Puzzle): boolean => p.seed.startsWith('mutator:infinite:');
+
+const keyFor = (p: Puzzle, practice: boolean): string =>
+  isInfinitePuzzle(p) ? 'mutator-run:infinite' : `mutator-run:${p.dateKey}:${p.v}:${p.seed}${practice ? ':practice' : ''}`;
 
 function restore(world: World, p: Puzzle, practice: boolean): Run {
   const saved = load<Saved | null>(keyFor(p, practice), null);
   const actions = saved ? parseActions(saved.route) : null;
-  if (saved && actions) {
+  if (saved && actions && (!isInfinitePuzzle(p) || saved.seed === p.seed)) {
     const r = replay(world, actions);
     if (r.ok && !r.solved) {
       return { states: r.states, route: actions, rewinds: saved.rewinds, events: [], tick: 0, bumps: 0, lastDir: actions.at(-1) ?? null };
@@ -53,7 +56,7 @@ export function useGame(puzzle: Puzzle, practice: boolean, onSolved: (route: str
   const persist = useCallback(
     (r: Run) => {
       if (r.states.at(-1)?.solved) drop(keyFor(puzzle, practice));
-      else save(keyFor(puzzle, practice), { route: r.route.join(''), rewinds: r.rewinds } satisfies Saved);
+      else save(keyFor(puzzle, practice), { seed: puzzle.seed, route: r.route.join(''), rewinds: r.rewinds } satisfies Saved);
     },
     [puzzle, practice]
   );

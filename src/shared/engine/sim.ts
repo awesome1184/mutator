@@ -439,6 +439,8 @@ function pushCrate(ctx: Ctx, at: number, d: Dir): boolean {
   for (let iter = 0; iter < 24; iter++) {
     // Mud stops anything dead.
     if (w.has.MUD && L.mud[cur]) break;
+    // Shuttles catch any pushed or sliding block so it rides at end of turn.
+    if (w.chasm[cur]) break;
     if (w.has.PORTALS && !warped && (w.portalAt[cur] as number) >= 0) {
       const dest = w.portalPos[portalPartner(w.portalAt[cur] as number, portalMode(ctx.turn))] as number;
       warped = true;
@@ -764,7 +766,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
       const from = ctx.pos;
       const nxt = nb(w, from, moveDir);
       if (nxt < 0) break;
-      if (w.tether >= 0 && chebyshev(from, w.tether) <= 2 && chebyshev(nxt, w.tether) > 2) break;
+      if (w.tether >= 0 && chebyshev(nxt, w.tether) > Math.max(2, chebyshev(from, w.tether))) break;
       if ((L.wall[nxt] || ctx.crates.includes(nxt)) && phaseNow && k === 0) {
         const beyond = nb(w, nxt, moveDir);
         const leash = w.tether >= 0 && beyond >= 0 && chebyshev(from, w.tether) <= 2 && chebyshev(beyond, w.tether) > 2;
@@ -888,7 +890,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
       const v = ctx.decay[i] as number;
       if (v <= 0) continue;
       const nv = v - 1;
-      if (nv === 0 && (i === pos0 || i === ctx.drone || i === ctx.echo || i === ctx.pursuer)) {
+      if (nv === 0 && (i === pos0 || i === ctx.drone || i === ctx.echo || i === ctx.pursuer || ctx.crates.includes(i))) {
         ctx.decay[i] = 1;
         continue;
       }

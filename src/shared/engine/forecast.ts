@@ -96,7 +96,7 @@ export function nextBlight(w: World, s: GameState): BlightForecast | null {
   const spreadTurn = s.turn + inMoves;
   const target = blightTarget(
     w,
-    layerFor(w, s.turn),
+    layerFor(w, spreadTurn - 1),
     s.blight,
     s.decay,
     s.pos,
@@ -105,7 +105,8 @@ export function nextBlight(w: World, s: GameState): BlightForecast | null {
     s.after,
     s.doorsOpen,
     spreadTurn,
-    s.crates
+    s.crates,
+    s.pursuer
   );
   return target >= 0 ? { target, inMoves } : null;
 }

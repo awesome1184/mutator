@@ -74,14 +74,14 @@ function describeTile(w: World, s: GameState, tiles: TileView[], i: number): str
     out.push(parked ? 'Shuttle. Step on and it carries you one tile along the track at the end of your move.' : 'Chasm. Only a shuttle can take you across.');
   }
   if (t.hatch !== null) out.push(`Hatch, closed. The exit opens here in ${t.hatch} ${t.hatch === 1 ? 'move' : 'moves'}.`);
-  if (t.charger) out.push('Charger. End a move here to refill your charge.');
+  if (t.charger) out.push('Charger. End a move here to refill your charge. Blocks cannot enter.');
   if (t.emitter) out.push(`Laser emitter, firing ${DIR_WORD[t.emitter]}. It turns a quarter clockwise every 3 moves.`);
   if (t.lit) out.push('Laser beam. You cannot step into it. Anything solid in its path cuts it off.');
   if (w.has.WRAPAROUND && (rowOf(i) === 0 || rowOf(i) === N - 1 || colOf(i) === 0 || colOf(i) === N - 1))
     out.push('Edge tile. Moving off the board here brings you in on the opposite side.');
   if (s.drone === i) out.push('Mirror drone. Moves the opposite way to you. Solid.');
   if (s.echo === i) out.push('Echo. Repeats your previous move one move later. Solid.');
-  if (s.pursuer === i) out.push('Pursuer. Advances along a shortest route after each turn. Stops within one tile, even diagonally, unless older rules apply. Movement tiles can push it. Blocks movement.');
+  if (s.pursuer === i) out.push('Pursuer. Advances along a shortest route after each turn and stops within one tile, even diagonally. Movement tiles can push it. Blocks movement.');
   if (t.rotor) out.push(`Legacy rotor. Twists your next move ${t.rotor > 0 ? 'clockwise' : 'anticlockwise'}.`);
   if (t.exit) {
     out.push(t.exit.open ? 'Exit, open. Step on it to finish.' : 'Exit, locked. It opens once you have both cells.');
@@ -109,7 +109,7 @@ function describeTile(w: World, s: GameState, tiles: TileView[], i: number): str
   if (t.plate) out.push('Plate. Stepping on it opens or closes every blast door.');
   if (t.refl) out.push(`Prism. Turns you ${t.refl > 0 ? 'clockwise' : 'anticlockwise'} and carries you 1 tile.`);
   if (t.oneway) out.push(`One-way gate. You can only enter it moving ${DIR_WORD[t.oneway]}.`);
-  if (t.vent) out.push(`Vent, ${t.vent.live ? 'blowing this move' : 'off this move'}. Pushes you 1 tile ${DIR_WORD[t.vent.dir]} on odd moves.`);
+  if (t.vent) out.push(`Vent, ${t.vent.live ? 'blowing this move' : 'off this move'}. Pushes you 1 tile ${DIR_WORD[t.vent.dir]} on odd moves. Blocks cannot enter.`);
   if (t.phase) out.push(`Layer ${t.phase.layer + 1} block, ${t.phase.solid ? 'solid right now' : 'open right now'}.`);
   if (t.spring) out.push('Spring. Land on it and it throws you 2 more tiles the way you were going, over anything in between.');
   if (t.splash !== null) out.push(`${PAINT_WORD[t.splash] === 'green' ? 'Green' : 'Violet'} paint. Walk onto it to turn ${PAINT_WORD[t.splash]}.`);
@@ -593,21 +593,32 @@ function Puck({
   reducedMotion: boolean;
 }) {
   const [position, setPosition] = useState(() => (path && !reducedMotion ? path.start : at));
+  const [warping, setWarping] = useState(false);
 
   useEffect(() => {
     if (!path || reducedMotion || path.steps.length === 0) {
       setPosition(at);
+      setWarping(false);
       return;
     }
     setPosition(path.start);
-    const timers = path.steps.map((step) =>
-      window.setTimeout(() => setPosition(step.at), step.delay)
-    );
+    setWarping(false);
+    const timers: number[] = [];
+    path.steps.forEach((step, idx) => {
+      const prev = idx === 0 ? path.start : (path.steps[idx - 1]?.at ?? path.start);
+      timers.push(window.setTimeout(() => {
+        if (manhattan(prev, step.at) > 2) {
+          setWarping(true);
+          timers.push(window.setTimeout(() => setWarping(false), 90));
+        }
+        setPosition(step.at);
+      }, step.delay));
+    });
     return () => timers.forEach((timer) => window.clearTimeout(timer));
   }, [tick, at, path, reducedMotion]);
 
   return (
-    <div className="entity puck" style={pct(position)}>
+    <div className={`entity puck${warping ? ' warping' : ''}`} style={pct(position)}>
       <svg viewBox="0 0 100 100" aria-hidden="true">
         <ellipse cx="50" cy="60" rx="34" ry="17" className="puck-side" />
         <rect x="16" y="46" width="68" height="14" className="puck-side" />
@@ -640,7 +651,7 @@ const MOVES: ReadonlySet<StepEvent['t']> = new Set([
 ]);
 
 /** Short-lived marks for what just happened, timed to the courier's walk. */
-function effectsFor(events: StepEvent[], w: World): Fx[] {
+function effectsFor(events: StepEvent[], w: World, turn: number): Fx[] {
   const out: Fx[] = [];
   let step = 0;
   let slideFrom = -1;
@@ -653,7 +664,9 @@ function effectsFor(events: StepEvent[], w: World): Fx[] {
         break;
       case 'portal': {
         const label = w.portalAt[e.from] as number;
-        const color = PORTAL_INK[label < 2 ? 0 : 1];
+        const mode = portalMode(turn);
+        const group = mode === 0 ? (label < 2 ? 0 : 1) : label % 2 === 0 ? 0 : 1;
+        const color = PORTAL_INK[group];
         out.push({ kind: 'ring', at: e.from, color, delay });
         out.push({ kind: 'ring', at: e.to, color, delay: delay + STEP });
         break;
@@ -823,7 +836,7 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
     [puckTracks]
   );
   const celebrate = state.solved && events.some((e) => e.t === 'solved') && !reducedMotion;
-  const fx = reducedMotion ? [] : effectsFor(events, world);
+  const fx = reducedMotion ? [] : effectsFor(events, world, Math.max(0, state.turn - 1));
   const [courierAt, setCourierAt] = useState(state.pos);
   const [warping, setWarping] = useState(false);
   const [leaping, setLeaping] = useState(false);
@@ -853,9 +866,15 @@ export function Board({ world, state, events, tick, bumps, lastDir, bumpDir, pre
     const points = courierWaypoints(events);
     if (reducedMotion || points.length <= 1) {
       setCourierAt(state.pos);
-      setWarping(false);
+      const shouldWarp = !reducedMotion && events.some((e) => e.t === 'wrap' || (e.t === 'move' && e.kind === 'phase'));
+      if (shouldWarp) {
+        setWarping(true);
+        timers.current.push(window.setTimeout(() => setWarping(false), 85));
+      } else {
+        setWarping(false);
+      }
       setLeaping(false);
-      return;
+      return () => timers.current.forEach((t) => window.clearTimeout(t));
     }
     const STEP = 90;
     points.forEach((p, k) => {

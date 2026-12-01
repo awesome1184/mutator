@@ -4,7 +4,12 @@ import type { Kv } from '../shared/service.ts';
 /** Adapts Devvit Redis to the small storage interface the game service uses. */
 export const redisKv: Kv = {
   get: (key) => redis.get(key),
-  set: (key, value, opts) => (opts?.nx ? redis.set(key, value, { nx: true }) : redis.set(key, value)),
+  set: (key, value, opts) => {
+    if (opts?.nx && opts?.exMs !== undefined) return redis.set(key, value, { nx: true, expiration: new Date(Date.now() + opts.exMs) });
+    if (opts?.nx) return redis.set(key, value, { nx: true });
+    if (opts?.exMs !== undefined) return redis.set(key, value, { expiration: new Date(Date.now() + opts.exMs) });
+    return redis.set(key, value);
+  },
   del: (key) => redis.del(key),
   hGet: (key, field) => redis.hGet(key, field),
   hSet: (key, values) => redis.hSet(key, values),

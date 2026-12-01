@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { addDays, dateToMs } from '../src/shared/engine/date.ts';
 import { dayPlan } from '../src/shared/engine/schedule.ts';
 import { createMemoryKv } from '../src/shared/memoryKv.ts';
-import { castVote, getState, loadPuzzle, prepareTomorrow, submit, type Env } from '../src/shared/service.ts';
+import { castVote, getArchive, getStreakBoard, getState, loadPuzzle, prepareTomorrow, recordStickyComment, stickyCommentFor, submit, type Env } from '../src/shared/service.ts';
 import { GENERATOR_VERSION, generatePuzzle } from '../src/shared/engine/generator.ts';
 import { RULES_VERSION } from '../src/shared/engine/grid.ts';
 import { co, makePuzzle } from './helpers.ts';
@@ -166,4 +166,40 @@ test('missing frozen puzzle caches never reattach old scores to a regenerated bo
     () => loadPuzzle(envFor(kv, null, date), date),
     /historical scores exist but its puzzle cache is missing/
   );
+});
+
+test('getStreakBoard pages through lapsed entries and prunes expired streaks', async () => {
+  const kv = createMemoryKv();
+  const today = '2026-12-05';
+  const env = envFor(kv, null, today);
+  for (let i = 1; i <= 35; i++) {
+    const name = `lapsed_${i}`;
+    await kv.zAdd('streaks', name, 100 - i);
+    await kv.hSet(`user:${name}`, { last: '2026-11-01', streak: String(100 - i) });
+  }
+  await kv.zAdd('streaks', 'active_user', 5);
+  await kv.hSet('user:active_user', { last: today, streak: '5' });
+
+  const board = await getStreakBoard(env, 10);
+  assert.equal(board.length, 1);
+  assert.equal(board[0]?.name, 'active_user');
+  assert.equal(board[0]?.streak, 5);
+  assert.equal(await kv.zScore('streaks', 'lapsed_1'), undefined, 'expired streak should be pruned');
+});
+
+test('sticky thread comment recording and retrieval preserves dedicated reply thread', async () => {
+  const kv = createMemoryKv();
+  const date = '2026-12-06';
+  assert.equal(await stickyCommentFor(kv, date), null);
+  await recordStickyComment(kv, date, 't1_sticky123');
+  assert.equal(await stickyCommentFor(kv, date), 't1_sticky123');
+});
+
+test('getArchive batches lookups across dates', async () => {
+  const kv = createMemoryKv();
+  const env = envFor(kv, null, '2026-12-05');
+  await loadPuzzle(env, '2026-12-05');
+  await loadPuzzle(env, '2026-12-04');
+  const archive = await getArchive(env, 3);
+  assert.equal(archive.length, 2);
 });
