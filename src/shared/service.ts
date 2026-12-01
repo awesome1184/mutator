@@ -26,7 +26,7 @@ import { starsFor } from './scoring.ts';
 
 export type Kv = {
   get(key: string): Promise<string | undefined | null>;
-  set(key: string, value: string, opts?: { nx?: boolean }): Promise<unknown>;
+  set(key: string, value: string, opts?: { nx?: boolean; exMs?: number }): Promise<unknown>;
   del(key: string): Promise<unknown>;
   hGet(key: string, field: string): Promise<string | undefined | null>;
   hSet(key: string, values: Record<string, string>): Promise<unknown>;
@@ -65,7 +65,8 @@ const K = {
   user: (n: string) => `user:${n}`,
   streaks: 'streaks',
   days: 'days',
-  dayPost: 'day-post'
+  dayPost: 'day-post',
+  dayComment: 'day-comment'
 };
 
 /** Only drafts created by the current, verified generator may be served. */
@@ -265,15 +266,30 @@ export async function getBoard(env: Env, date: string, par: number, count = 10):
 }
 
 export async function getStreakBoard(env: Env, count = 10): Promise<StreakEntry[]> {
-  const rows = await env.kv.zRange(K.streaks, 0, count * 3, true);
+  if (count <= 0) return [];
   const today = todayKey(env.now());
   const out: StreakEntry[] = [];
-  for (const row of rows) {
-    if (out.length >= count) break;
-    const last = await env.kv.hGet(K.user(row.member), 'last');
-    if (!last || dayDiff(last, today) > 1) continue;
-    out.push({ rank: out.length + 1, name: row.member, streak: row.score, avatar: null });
+  const stale: string[] = [];
+  const pageSize = Math.max(25, count * 3);
+  const maxPages = 100;
+  // Prune only after paging, otherwise deleting early ranks shifts later offsets.
+  for (let page = 0, start = 0; page < maxPages && out.length < count; page++) {
+    const rows = await env.kv.zRange(K.streaks, start, start + pageSize - 1, true);
+    if (rows.length === 0) break;
+    const lastSeen = await Promise.all(rows.map((row) => env.kv.hGet(K.user(row.member), 'last')));
+    for (let i = 0; i < rows.length && out.length < count; i++) {
+      const row = rows[i]!;
+      const last = lastSeen[i];
+      if (!last || dayDiff(last, today) > 1) {
+        stale.push(row.member);
+        continue;
+      }
+      out.push({ rank: out.length + 1, name: row.member, streak: row.score, avatar: null });
+    }
+    start += rows.length;
+    if (rows.length < pageSize) break;
   }
+  if (stale.length) await Promise.all(stale.map((member) => env.kv.zRem(K.streaks, member)));
   return withAvatars(env, out);
 }
 
@@ -478,6 +494,14 @@ export async function recordPost(kv: Kv, date: string, postId: string): Promise<
 
 export async function postFor(kv: Kv, date: string): Promise<string | null> {
   return (await kv.hGet(K.dayPost, date)) ?? null;
+}
+
+export async function recordStickyComment(kv: Kv, date: string, commentId: string): Promise<void> {
+  await kv.hSet(K.dayComment, { [date]: commentId });
+}
+
+export async function stickyCommentFor(kv: Kv, date: string): Promise<string | null> {
+  return (await kv.hGet(K.dayComment, date)) ?? null;
 }
 
 export async function getArchive(env: Env, count = 21): Promise<ArchiveEntry[]> {

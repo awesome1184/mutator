@@ -1,8 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import { context, reddit } from '@devvit/web/server';
 import { addDays, padNumber, todayKey, weekdayName } from '../shared/engine/date.ts';
 import { TIERS } from '../shared/engine/schedule.ts';
 import { mutationTitle } from '../shared/scoring.ts';
-import { loadPuzzle, postFor, recapText, recordPost, type Env } from '../shared/service.ts';
+import {
+  loadPuzzle,
+  postFor,
+  recapText,
+  recordPost,
+  recordStickyComment,
+  stickyCommentFor,
+  type Env
+} from '../shared/service.ts';
 
 export type DailyPost = { postId: string; url: string; created: boolean };
 
@@ -11,45 +20,70 @@ function postUrl(postId: string): string {
   return `https://www.reddit.com/r/${context.subredditName}/comments/${id}`;
 }
 
-/** Creates today's post once (idempotent), pins it, and leaves a recap of yesterday. */
+async function ensureShareThread(env: Env, date: string, postId: string): Promise<void> {
+  if (await stickyCommentFor(env.kv, date)) return;
+  const recap = await recapText(env, addDays(date, -1));
+  const text = recap
+    ? `${recap}\n\n---\n\nReply to this pinned comment to share your route and result. Keep routes behind spoilers.`
+    : 'Reply to this pinned comment to share your route and result. Keep routes behind spoilers.';
+  const comment = await reddit.submitComment({ id: postId, text });
+  await comment.distinguish(true);
+  await recordStickyComment(env.kv, date, comment.id);
+}
+
+/** Creates today's post and its pinned score-sharing thread once. */
 export async function ensureDailyPost(env: Env, date = todayKey(env.now())): Promise<DailyPost> {
-  const existing = await postFor(env.kv, date);
-  if (existing) return { postId: existing, url: postUrl(existing), created: false };
+  const lockKey = `lock:daily-post:${date}`;
+  const token = randomUUID();
+  const acquired = await env.kv.set(lockKey, token, { nx: true, exMs: 60_000 });
 
-  const puzzle = await loadPuzzle(env, date);
-  const tier = TIERS[puzzle.weekday];
-  const title = `MUTATOR #${padNumber(puzzle.number)}: ${mutationTitle(puzzle.mutations)} (${weekdayName(date)}, ${tier?.label.toLowerCase() ?? 'daily'})`;
-
-  // A second check right before posting narrows the window for duplicates.
-  const raced = await postFor(env.kv, date);
-  if (raced) return { postId: raced, url: postUrl(raced), created: false };
-
-  const post = await reddit.submitCustomPost({
-    subredditName: context.subredditName,
-    title,
-    entry: 'default',
-    postData: { date },
-    textFallback: {
-      text: `Today's MUTATOR puzzle: ${mutationTitle(puzzle.mutations)}. Par is ${puzzle.par} moves. Open this post on new Reddit or in the app to play.`
+  if (!acquired) {
+    for (let i = 0; i < 24; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const existing = await postFor(env.kv, date);
+      if (existing && await stickyCommentFor(env.kv, date)) {
+        return { postId: existing, url: postUrl(existing), created: false };
+      }
     }
-  });
-  await recordPost(env.kv, date, post.id);
-
-  // Pin the new day, unpin yesterday's.
-  try {
-    const yesterday = await postFor(env.kv, addDays(date, -1));
-    if (yesterday) await (await reddit.getPostById(yesterday as `t3_${string}`)).unsticky();
-    await post.sticky(1);
-  } catch (err) {
-    console.log(`MUTATOR: could not pin post: ${String(err)}`);
+    throw new Error('Daily MUTATOR post creation is already in progress. Retry shortly.');
   }
 
   try {
-    const recap = await recapText(env, addDays(date, -1));
-    if (recap) await reddit.submitComment({ id: post.id, text: recap });
-  } catch (err) {
-    console.log(`MUTATOR: could not post recap: ${String(err)}`);
-  }
+    let postId = await postFor(env.kv, date);
+    let created = false;
+    if (!postId) {
+      const puzzle = await loadPuzzle(env, date);
+      const tier = TIERS[puzzle.weekday];
+      const title = `MUTATOR #${padNumber(puzzle.number)}: ${mutationTitle(puzzle.mutations)} (${weekdayName(date)}, ${tier?.label.toLowerCase() ?? 'daily'})`;
+      const post = await reddit.submitCustomPost({
+        subredditName: context.subredditName,
+        title,
+        entry: 'default',
+        postData: { date },
+        textFallback: {
+          text: `Today's MUTATOR puzzle: ${mutationTitle(puzzle.mutations)}. Par is ${puzzle.par} moves. Open this post on new Reddit or in the app to play.`
+        }
+      });
+      postId = post.id;
+      created = true;
+      await recordPost(env.kv, date, postId);
+      try {
+        const yesterday = await postFor(env.kv, addDays(date, -1));
+        if (yesterday) await (await reddit.getPostById(yesterday as `t3_${string}`)).unsticky();
+        await post.sticky(1);
+      } catch (err) {
+        console.log(`MUTATOR: could not pin post: ${String(err)}`);
+      }
+    }
 
-  return { postId: post.id, url: postUrl(post.id), created: true };
+    try {
+      await ensureShareThread(env, date, postId);
+    } catch (err) {
+      // Sharing remains disabled until the app has a confirmed pinned parent.
+      console.log(`MUTATOR: could not create pinned score thread: ${String(err)}`);
+    }
+    return { postId, url: postUrl(postId), created };
+  } finally {
+    if ((await env.kv.get(lockKey)) === token) await env.kv.del(lockKey);
+  }
 }

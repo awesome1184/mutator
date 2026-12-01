@@ -749,3 +749,62 @@ test('tow: stepping away from a crate drags it after you', () => {
   assert.deepEqual(st(step(w, initialState(w), 'R'))?.crates, [at(3, 2)]);
   assert.deepEqual(st(step(w, initialState(w), 'U'))?.crates, [at(3, 1)]);
 });
+
+
+test('an off-route mirror drone does not make its mutation appear relevant', () => {
+  const p = makePuzzle({
+    mutations: ['MIRROR_DRONE'],
+    start: co(3, 0),
+    cells: [co(3, 2), co(3, 4)],
+    exit: co(3, 6),
+    droneStart: co(0, 3)
+  });
+  const full = solve(compileWorld(p));
+  assert.ok(full.solvable);
+  const impact = checkMutationImpact(p, 'MIRROR_DRONE', full.par, 20_000, full.path);
+  assert.equal(impact.status, 'irrelevant');
+});
+
+test('laser ablation removes the emitter wall while measuring mutation impact', () => {
+  const p = makePuzzle({
+    mutations: ['LASERS'],
+    start: co(3, 0),
+    cells: [co(3, 2), co(3, 4)],
+    exit: co(3, 6),
+    lasers: [{ r: 3, c: 1, dir: 'D' }]
+  });
+  const full = solve(compileWorld(p));
+  assert.ok(full.solvable);
+  const impact = checkMutationImpact(p, 'LASERS', full.par, 100_000, full.path);
+  assert.equal(impact.status, 'matters');
+  assert.ok(impact.parWithout !== null && impact.parWithout < full.par);
+});
+
+test('DECAY keeps a cracked tile intact while a towed crate occupies it', () => {
+  const p = makePuzzle({
+    mutations: ['DECAY', 'CRATES', 'TOW'],
+    start: co(3, 2),
+    cells: [co(0, 0), co(6, 6)],
+    crates: [co(3, 1)],
+    cracked: [co(3, 2)]
+  });
+  const w = compileWorld(p);
+  const moved = step(w, initialState(w), 'R');
+  assert.ok(moved.ok);
+  assert.ok(moved.state.crates.includes(at(3, 2)));
+  assert.equal(moved.state.decay[at(3, 2)], 1);
+});
+
+test('a puck stops on the active shuttle tile so the shuttle can carry it', () => {
+  const p = makePuzzle({
+    mutations: ['PUCKS', 'SHUTTLES'],
+    start: co(3, 0),
+    cells: [co(0, 0), co(6, 6)],
+    crates: [co(3, 1)],
+    shuttles: [[co(3, 3), co(3, 4)]]
+  });
+  const w = compileWorld(p);
+  const moved = step(w, initialState(w), 'R');
+  assert.ok(moved.ok);
+  assert.deepEqual(moved.state.crates, [at(3, 4)]);
+});

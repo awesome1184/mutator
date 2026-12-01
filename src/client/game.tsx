@@ -16,7 +16,7 @@ import type { Action, MutationId, Puzzle, StepEvent, TierId } from '../shared/en
 import { shareText } from '../shared/scoring.ts';
 import { getApi, STANDALONE } from './lib/api.ts';
 import { play, isMuted, setMuted } from './lib/sound.ts';
-import { load, save } from './lib/storage.ts';
+import { drop, load, save } from './lib/storage.ts';
 import { Board, PAINT_INK } from './game/Board.tsx';
 import { Gauge } from './game/Gauge.tsx';
 import { MutationInteraction, Tape } from './game/Tape.tsx';
@@ -32,6 +32,8 @@ import { Sheet } from './game/Sheet.tsx';
 import { useGame } from './game/useGame.ts';
 
 type SheetId = 'tutorial' | 'rules' | 'ranks' | 'you' | 'past' | 'result' | 'infinite' | null;
+type PendingSolve = { date: string; route: string; rewinds: number };
+const pendingKey = (date: string): string => `mutator-pending-solve:${date}`;
 
 function requestedDate(): string | undefined {
   const fromPost = context?.postData?.date;
@@ -226,6 +228,11 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         setInfiniteResult({ moves: route.length, rewinds });
         return;
       }
+      // Preserve the route before any network call: login can reload the WebView
+      // and a transient request failure must not destroy an anonymous solve.
+      if (!loggedIn && !practice && !STANDALONE) {
+        save(pendingKey(data.date), { date: data.date, route, rewinds } satisfies PendingSolve);
+      }
       setSubmitting(true);
       try {
         const api = await getApi();
@@ -250,12 +257,62 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         setSubmitting(false);
       }
     },
-    [data.date, reducedMotion, infinite]
+    [data.date, reducedMotion, infinite, loggedIn, practice]
   );
 
   const game = useGame(puzzle, practice, onSolved);
   const { world, run, state } = game;
   const previews = useMemo(() => previewActions(world, state), [world, state]);
+  const pendingUploadRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!loggedIn || infinite || STANDALONE) return;
+    const key = pendingKey(data.date);
+    if (data.result) {
+      drop(key);
+      return;
+    }
+    const pending = load<PendingSolve | null>(key, null);
+    if (!pending || pending.date !== data.date || pendingUploadRef.current === data.date) return;
+
+    pendingUploadRef.current = data.date;
+    void (async () => {
+      let uploaded = false;
+      try {
+        const api = await getApi();
+        const res: SubmitResponse = await api.submit({
+          date: pending.date,
+          route: pending.route,
+          rewinds: pending.rewinds
+        });
+        if (!res.accepted || !res.result) {
+          showToast(res.error ?? 'Your saved solve could not be submitted yet.');
+          return;
+        }
+
+        // Only delete the local recovery record after server confirmation.
+        drop(key);
+        const actions = parseActions(pending.route);
+        if (actions) game.load(actions, pending.rewinds);
+        setData((d) => ({
+          ...d,
+          me: res.me ?? d.me,
+          day: res.day,
+          board: res.board,
+          result: res.result
+        }));
+        setLastResult(res.result);
+        setPractice(true);
+        setSheet('result');
+        showToast('Your solve was saved to your account.');
+        uploaded = true;
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Could not save your pending solve.');
+      } finally {
+        if (!uploaded) pendingUploadRef.current = null;
+      }
+    })();
+  }, [loggedIn, data.date, data.result, infinite, game.load]);
   const infiniteGenerationRef = useRef(0);
   const infiniteWorkerRef = useRef<InfiniteWorkerTask | null>(null);
   const dailySnapshotRef = useRef<{ puzzle: Puzzle; practice: boolean; lastResult: Result | null; sheet: SheetId } | null>(null);

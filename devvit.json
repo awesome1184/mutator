@@ -21,7 +21,8 @@
     "redis": true,
     "reddit": {
       "enable": true,
-      "scope": "user"
+      "scope": "moderator",
+      "asUser": ["SUBMIT_COMMENT"]
     }
   },
   "menu": {

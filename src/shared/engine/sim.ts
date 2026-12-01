@@ -439,6 +439,8 @@ function pushCrate(ctx: Ctx, at: number, d: Dir): boolean {
   for (let iter = 0; iter < 24; iter++) {
     // Mud stops anything dead.
     if (w.has.MUD && L.mud[cur]) break;
+    // A puck on the shuttle's current tile is carried at end of turn.
+    if (w.chasm[cur] && shuttleHere(w, cur, ctx.turn)) break;
     if (w.has.PORTALS && !warped && (w.portalAt[cur] as number) >= 0) {
       const dest = w.portalPos[portalPartner(w.portalAt[cur] as number, portalMode(ctx.turn))] as number;
       warped = true;
@@ -888,7 +890,7 @@ function stepInner(w: World, s: GameState, action: Action): StepResult {
       const v = ctx.decay[i] as number;
       if (v <= 0) continue;
       const nv = v - 1;
-      if (nv === 0 && (i === pos0 || i === ctx.drone || i === ctx.echo || i === ctx.pursuer)) {
+      if (nv === 0 && (i === pos0 || i === ctx.drone || i === ctx.echo || i === ctx.pursuer || ctx.crates.includes(i))) {
         ctx.decay[i] = 1;
         continue;
       }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { addDays, dateToMs } from '../src/shared/engine/date.ts';
 import { dayPlan } from '../src/shared/engine/schedule.ts';
 import { createMemoryKv } from '../src/shared/memoryKv.ts';
-import { castVote, getState, loadPuzzle, prepareTomorrow, submit, type Env } from '../src/shared/service.ts';
+import { castVote, getStreakBoard, getState, loadPuzzle, prepareTomorrow, submit, type Env } from '../src/shared/service.ts';
 import { GENERATOR_VERSION, generatePuzzle } from '../src/shared/engine/generator.ts';
 import { RULES_VERSION } from '../src/shared/engine/grid.ts';
 import { co, makePuzzle } from './helpers.ts';
@@ -166,4 +166,26 @@ test('missing frozen puzzle caches never reattach old scores to a regenerated bo
     () => loadPuzzle(envFor(kv, null, date), date),
     /historical scores exist but its puzzle cache is missing/
   );
+});
+
+
+test('streak board pages past more than 31 stale high-score entries', async () => {
+  const kv = createMemoryKv();
+  const env = envFor(kv, null, '2026-12-02');
+
+  for (let i = 0; i < 40; i++) {
+    const name = `stale-${i}`;
+    await kv.hSet(`user:${name}`, { last: '2026-11-20' });
+    await kv.zAdd('streaks', name, 10_000 - i);
+  }
+  for (let i = 0; i < 10; i++) {
+    const name = `active-${i}`;
+    await kv.hSet(`user:${name}`, { last: '2026-12-02' });
+    await kv.zAdd('streaks', name, 100 - i);
+  }
+
+  const board = await getStreakBoard(env, 10);
+  assert.equal(board.length, 10);
+  assert.ok(board.every((entry) => entry.name.startsWith('active-')));
+  assert.equal(await kv.zScore('streaks', 'stale-0'), undefined);
 });

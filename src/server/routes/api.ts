@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import type { Context as HonoContext } from 'hono';
 import { context, reddit } from '@devvit/web/server';
@@ -13,6 +14,7 @@ import {
   loadPuzzle,
   resolveDate,
   setFlairPref,
+  stickyCommentFor,
   submit
 } from '../../shared/service.ts';
 import { publicPuzzle } from '../../shared/engine/generator.ts';
@@ -139,15 +141,39 @@ api.post('/comment', async (c) => {
     const result = JSON.parse(raw) as { moves: number; par: number; clean: boolean; route: string };
     const puzzle = await loadPuzzle(env, date);
     const sharedKey = `commented:${date}`;
-    if ((await env.kv.hSetNX(sharedKey, name, '1')) === 0) {
+    if (await env.kv.hGet(sharedKey, name)) {
       return c.json<ActionResponse>({ ok: false, message: 'You already posted today’s result.' });
     }
-    await reddit.submitComment({
-      id: postId,
-      text: commentText({ number: puzzle.number, mutations: puzzle.mutations, ...result }),
-      runAs: 'USER'
-    });
-    return c.json<ActionResponse>({ ok: true, message: 'Posted to the comments.' });
+
+    const parentId = await stickyCommentFor(env.kv, date);
+    if (!parentId) {
+      return c.json<ActionResponse>({ ok: false, message: 'The pinned score thread is not ready yet. Please try again shortly.' }, 503);
+    }
+
+    const lockKey = `lock:comment:${date}:${name}`;
+    const token = randomUUID();
+    const acquired = await env.kv.set(lockKey, token, { nx: true, exMs: 60_000 });
+    if (!acquired) {
+      return c.json<ActionResponse>({ ok: false, message: 'Your result is already being posted. Please wait.' }, 409);
+    }
+
+    try {
+      if (await env.kv.hGet(sharedKey, name)) {
+        return c.json<ActionResponse>({ ok: false, message: 'You already posted today’s result.' });
+      }
+      await reddit.submitComment({
+        id: parentId,
+        text: commentText({ number: puzzle.number, mutations: puzzle.mutations, ...result }),
+        runAs: 'USER'
+      });
+      await env.kv.hSet(sharedKey, { [name]: '1' });
+      return c.json<ActionResponse>({ ok: true, message: 'Posted as your Reddit account under the pinned score thread.' });
+    } catch (err) {
+      console.log(`MUTATOR: user comment failed: ${String(err)}`);
+      return c.json<ActionResponse>({ ok: false, message: 'Could not post comment. You can try again.' }, 503);
+    } finally {
+      if ((await env.kv.get(lockKey)) === token) await env.kv.del(lockKey);
+    }
   } catch (err) {
     return fail(c, err);
   }
@@ -160,18 +186,24 @@ api.post('/flair', async (c) => {
     const name = env.user.name;
     if (!name || !context.subredditName) return c.json<ActionResponse>({ ok: false, message: 'Log in first.' }, 400);
     const me = await setFlairPref(env, on);
-    if (on) {
-      await reddit.setUserFlair({
-        subredditName: context.subredditName,
-        username: name,
-        text: flairText(me?.streak ?? 0),
-        backgroundColor: '#ff6c2f',
-        textColor: 'dark'
-      });
-      return c.json<ActionResponse>({ ok: true, message: 'Flair on. It updates when you solve.' });
+    try {
+      if (on) {
+        await reddit.setUserFlair({
+          subredditName: context.subredditName,
+          username: name,
+          text: flairText(me?.streak ?? 0),
+          backgroundColor: '#ff6c2f',
+          textColor: 'dark'
+        });
+        return c.json<ActionResponse>({ ok: true, message: 'Flair on. It updates when you solve.' });
+      }
+      await reddit.removeUserFlair(context.subredditName, name);
+      return c.json<ActionResponse>({ ok: true, message: 'Flair removed.' });
+    } catch (err) {
+      console.log(`MUTATOR: flair toggle failed: ${String(err)}`);
+      await setFlairPref(env, !on);
+      return c.json<ActionResponse>({ ok: false, message: 'Could not update flair here. Try again later.' }, 503);
     }
-    await reddit.removeUserFlair(context.subredditName, name);
-    return c.json<ActionResponse>({ ok: true, message: 'Flair removed.' });
   } catch (err) {
     return fail(c, err);
   }
