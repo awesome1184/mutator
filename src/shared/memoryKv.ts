@@ -5,6 +5,7 @@ import type { Kv } from './service.ts';
 
 type Data = {
   str: Record<string, string>;
+  exp?: Record<string, number>;
   hash: Record<string, Record<string, string>>;
   zset: Record<string, Record<string, number>>;
 };
@@ -12,6 +13,15 @@ type Data = {
 export function createMemoryKv(initial?: Data, onChange?: (data: Data) => void): Kv & { data: Data } {
   const data: Data = initial ?? { str: {}, hash: {}, zset: {} };
   const changed = (): void => onChange?.(data);
+  const exp = (data.exp ??= {});
+  const prune = (key: string): void => {
+    const at = exp[key];
+    if (at !== undefined && Date.now() >= at) {
+      delete data.str[key];
+      delete exp[key];
+      changed();
+    }
+  };
   const hash = (k: string): Record<string, string> => (data.hash[k] ??= {});
   const zset = (k: string): Record<string, number> => (data.zset[k] ??= {});
   const sorted = (k: string): { member: string; score: number }[] =>
@@ -22,16 +32,21 @@ export function createMemoryKv(initial?: Data, onChange?: (data: Data) => void):
   return {
     data,
     async get(key) {
+      prune(key);
       return data.str[key];
     },
     async set(key, value, opts) {
+      prune(key);
       if (opts?.nx && key in data.str) return null;
       data.str[key] = value;
+      if (opts?.exMs !== undefined) exp[key] = Date.now() + opts.exMs;
+      else delete exp[key];
       changed();
       return 'OK';
     },
     async del(key) {
       delete data.str[key];
+      delete exp[key];
       delete data.hash[key];
       delete data.zset[key];
       changed();

@@ -42,6 +42,14 @@ html,
 body {
   margin: 0;
   height: 100%;
+}
+
+body.game-page {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+body.splash-page {
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -103,7 +111,7 @@ ol {
 /* ---------------------------------------------------------------- layout */
 
 .app {
-  height: 100dvh;
+  min-height: 100dvh;
   max-width: 1120px;
   margin: 0 auto;
   display: grid;
@@ -162,6 +170,7 @@ ol {
 
 @media (min-width: 820px) and (min-aspect-ratio: 1/1) {
   .app {
+    height: 100dvh;
     grid-template-areas:
       'top top'
       'stage tapes'
@@ -286,18 +295,21 @@ ol {
 }
 
 @media (max-width: 460px) {
+  .top {
+    gap: 6px;
+  }
   .wordmark {
-    font-size: 20px;
+    font-size: 18px;
   }
   .top-nav {
     gap: 0;
   }
   .top-nav button {
-    padding: 6px 4px;
-    font-size: 13.5px;
+    padding: 5px 3px;
+    font-size: 12.5px;
   }
   .top-nav .icon-btn {
-    display: none;
+    padding: 5px 4px;
   }
   .wide-only {
     display: none;
@@ -2237,7 +2249,7 @@ button.tape:hover .tape-strip {
     0 1px 0 var(--courier-edge);
 }
 
-@media (max-width: 360px) {
+@media (max-width: 420px) {
   .sp-body {
     grid-template-columns: 1fr;
     justify-items: center;
@@ -2245,9 +2257,12 @@ button.tape:hover .tape-strip {
   .mini-plate {
     width: 60%;
   }
+  .demo-preview {
+    width: min(54%, 190px);
+  }
 }
 
-@media (max-height: 300px) {
+@media (max-height: 340px) {
   .sp-copy .tape-rule {
     display: none;
   }
@@ -2365,6 +2380,10 @@ button.tape:hover .tape-strip {
 .courier {
   transition: transform 90ms ease-out, opacity 70ms linear;
   z-index: 5;
+}
+
+.puck.warping {
+  opacity: 0;
 }
 
 .courier.warping {

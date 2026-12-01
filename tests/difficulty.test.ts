@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { difficultyOf, naiveMoves } from '../src/shared/engine/difficulty.ts';
+import { difficultyOf, difficultyScore, naiveMoves } from '../src/shared/engine/difficulty.ts';
 import { initialState } from '../src/shared/engine/sim.ts';
 import { solve } from '../src/shared/engine/solver.ts';
 import { compileWorld } from '../src/shared/engine/world.ts';
@@ -34,4 +34,10 @@ test('the naive player is deterministic', () => {
   const w = compileWorld(makePuzzle({ mutations: ['GRAVITY'], start: co(0, 0), cells: [co(6, 6), co(0, 6)], exit: co(6, 0) }));
   const par = solve(w).par;
   assert.equal(difficultyOf(w, initialState(w), par), difficultyOf(w, initialState(w), par));
+});
+
+
+test('failed reference searches do not inflate puzzle difficulty', () => {
+  assert.equal(difficultyScore([null, null, null, null, null], 10), 0);
+  assert.equal(difficultyScore([null, 12, null, null, null], 10), 2);
 });
