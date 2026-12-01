@@ -26,7 +26,7 @@ async function ensureShareThread(env: Env, date: string, postId: string): Promis
   const text = recap
     ? `${recap}\n\n---\n\nReply to this pinned comment to share your route and result. Keep routes behind spoilers.`
     : 'Reply to this pinned comment to share your route and result. Keep routes behind spoilers.';
-  const comment = await reddit.submitComment({ id: postId, text });
+  const comment = await reddit.submitComment({ id: postId as `t3_${string}`, text });
   await comment.distinguish(true);
   await recordStickyComment(env.kv, date, comment.id);
 }

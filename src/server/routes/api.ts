@@ -162,7 +162,7 @@ api.post('/comment', async (c) => {
         return c.json<ActionResponse>({ ok: false, message: 'You already posted today’s result.' });
       }
       await reddit.submitComment({
-        id: parentId,
+        id: parentId as `t1_${string}` | `t3_${string}`,
         text: commentText({ number: puzzle.number, mutations: puzzle.mutations, ...result }),
         runAs: 'USER'
       });
