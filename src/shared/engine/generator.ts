@@ -826,7 +826,10 @@ function routeSignature(p: Puzzle, path: readonly Action[]): string {
   const trace = replay(compileWorld(p), path);
   if (!trace.ok || !trace.solved) return 'invalid';
   return trace.states.map((s) =>
-    [s.pos, s.got, s.cells.join('.'), Number(s.doorsOpen), s.paint, s.keys, s.keysTaken, s.locksOpen].join(',')
+    [
+      s.pos, s.got, s.cells.join('.'), Number(s.doorsOpen), s.paint, s.keys,
+      s.keysTaken, s.locksOpen, s.pendingRot, s.inertia ?? '-', Number(s.stuck), s.charge
+    ].join(',')
   ).join('|');
 }
 

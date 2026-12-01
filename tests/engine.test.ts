@@ -783,16 +783,17 @@ test('laser ablation removes the emitter wall while measuring mutation impact', 
 test('DECAY keeps a cracked tile intact while a towed crate occupies it', () => {
   const p = makePuzzle({
     mutations: ['DECAY', 'CRATES', 'TOW'],
-    start: co(3, 2),
+    start: co(3, 1),
     cells: [co(0, 0), co(6, 6)],
-    crates: [co(3, 1)],
+    crates: [co(3, 0)],
     cracked: [co(3, 2)]
   });
   const w = compileWorld(p);
-  const moved = step(w, initialState(w), 'R');
+  const moved = replay(w, ['R', 'R']);
   assert.ok(moved.ok);
-  assert.ok(moved.state.crates.includes(at(3, 2)));
-  assert.equal(moved.state.decay[at(3, 2)], 1);
+  const final = moved.states.at(-1)!;
+  assert.ok(final.crates.includes(at(3, 2)));
+  assert.equal(final.decay[at(3, 2)], 1);
 });
 
 test('a puck stops on the active shuttle tile so the shuttle can carry it', () => {
