@@ -10,7 +10,7 @@ export const redisKv: Kv = {
     opts?.nx || opts?.exMs !== undefined
       ? {
           ...(opts?.nx ? { nx: true } : {}),
-          ...(opts?.exMs !== undefined ? { expiration: Math.max(1, Math.ceil(opts.exMs / 1000)) } : {})
+          ...(opts?.exMs !== undefined ? { expiration: new Date(Date.now() + opts.exMs) } : {})
         }
       : undefined
   ),
