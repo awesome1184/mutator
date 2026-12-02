@@ -15,7 +15,7 @@
 // ends up into the number the generator aims for.
 import { ACTIONS, CELLS, chebyshev, colOf, DIRS, rotateDir, rowOf, stepIdx, wrapIdx } from './grid.ts';
 import { cellAt, laserBeams, massTier, step, stateKey } from './sim.ts';
-import type { Dir, GameState } from './types.ts';
+import type { Dir, GameState, MutationId, StepEvent } from './types.ts';
 import {
   activePhaseLayer,
   beamLine,
@@ -484,26 +484,133 @@ export function difficultyScore(each: readonly (number | null)[], par: number): 
 }
 
 /**
- * Board difficulty includes both planning mistakes and the cognitive load of
- * tracking active rules. The reference players are strong shortest-path
- * planners; without this small rule-load term, a puzzle with several relevant
- * mutations can score zero whenever its forced route is obvious.
+ * Mutations contribute to cognitive load only when their mechanics actually
+ * occur on the verified solution route. This prevents unused rule labels from
+ * making an otherwise trivial board pass the difficulty gate.
+ */
+function routeMutationEvidence(
+  w: World,
+  events: readonly (readonly StepEvent[])[],
+  states: readonly GameState[]
+): Set<MutationId> {
+  const active = new Set(w.puzzle.mutations);
+  const used = new Set<MutationId>();
+  const mark = (mutation: MutationId): void => {
+    if (active.has(mutation)) used.add(mutation);
+  };
+
+  for (let i = 0; i < events.length; i++) {
+    const turn = states[i]?.turn ?? i;
+    const layer = layerFor(w, turn);
+    const before = states[i];
+    const beam = beamLine(w, turn);
+    for (const event of events[i] ?? []) {
+      switch (event.t) {
+        case 'move':
+          if (event.kind === 'overclock') mark('OVERCLOCK');
+          if (event.kind === 'inertia') mark('INERTIA');
+          if (event.kind === 'phase') mark('PHASE_SHIFT');
+          if (w.has.PHASE_GATES && (layer.gate[event.to] as number) >= 0) mark('PHASE_GATES');
+          if (w.has.PHASE_LAYERS && (layer.phase[event.to] as number) >= 0) mark('PHASE_LAYERS');
+          if (w.has.FLOOD && isFloodedAt(w, turn, event.from)) mark('FLOOD');
+          if (w.has.LOW_CHARGE && before && before.charge < w.chargeMax) mark('LOW_CHARGE');
+          break;
+        case 'portal': mark('PORTALS'); break;
+        case 'conveyor': mark('CONVEYOR'); break;
+        case 'vent': mark('VENTILATION'); break;
+        case 'reflect': mark('REFLECTORS'); break;
+        case 'slide': mark('CRYO_SLICK'); break;
+        case 'repel':
+        case 'attract': mark('MAGNETIC_CELLS'); break;
+        case 'magnet': mark('MAGNETISM'); break;
+        case 'gravity': mark('GRAVITY'); break;
+        case 'tether': mark('TETHER_PYLON'); break;
+        case 'spinRide':
+        case 'spin': mark('TURNTABLES'); break;
+        case 'pursuer': mark('PURSUER'); break;
+        case 'rotor': mark('ROTORS'); break;
+        case 'oneway': mark('ONE_WAY_GATES'); break;
+        case 'doors': mark('BLAST_DOORS'); break;
+        case 'echo': mark('ECHO'); break;
+        case 'drone': mark('MIRROR_DRONE'); break;
+        case 'orbit': mark('ORBITAL_CELLS'); break;
+        case 'flee': mark('SKITTISH_CELLS'); break;
+        case 'crate':
+        case 'fill':
+          mark('CRATES');
+          mark('PUCKS');
+          break;
+        case 'spring': mark('SPRINGS'); break;
+        case 'paint': mark('PAINT'); break;
+        case 'key':
+        case 'unlock': mark('KEYS'); break;
+        case 'mud':
+        case 'stuck': mark('MUD'); break;
+        case 'wrap': mark('WRAPAROUND'); break;
+        case 'after': mark('AFTERIMAGE'); break;
+        case 'collapse': mark('DECAY'); break;
+        case 'blight': mark('INFECTION'); break;
+        case 'ride':
+        case 'shuttle': mark('SHUTTLES'); break;
+        case 'hatch': mark('HATCHES'); break;
+        case 'charge': mark('LOW_CHARGE'); break;
+        case 'tow': mark('TOW'); break;
+        case 'hold':
+          if (beam?.live) mark('PULSE_BEAM');
+          break;
+        default: break;
+      }
+    }
+
+    // These mutations constrain movement without emitting their own event.
+    if (before && w.has.LASERS && w.emitters.length > 0) {
+      const lit = laserBeams(w, before).lit;
+      if (DIRS.some((dir) => {
+        const next = stepIdx(before.pos, dir);
+        return next >= 0 && lit[next] === 1;
+      })) mark('LASERS');
+    }
+    if (before && w.has.PULSE_BEAM && beam?.live) {
+      const distance = beam.axis === 'row'
+        ? Math.abs(rowOf(before.pos) - beam.index)
+        : Math.abs(colOf(before.pos) - beam.index);
+      if (distance <= 1) mark('PULSE_BEAM');
+    }
+    if (before && w.has.FLOOD && isFloodedAt(w, turn, before.pos)) mark('FLOOD');
+    if (before && w.has.PAYLOAD_MASS && i > 0) {
+      const previous = states[i - 1];
+      const collected = events[i - 1]?.some((event) => event.t === 'collect');
+      if (
+        collected &&
+        previous &&
+        massTier(w, previous.got) !== massTier(w, before.got) &&
+        events[i]?.some((event) => event.t === 'conveyor' || event.t === 'gravity' || event.t === 'magnet')
+      ) mark('PAYLOAD_MASS');
+    }
+  }
+
+  return used;
+}
+
+/**
+ * Planning mistakes are the main difficulty signal. A small rule-load term is
+ * added only for multi-rule mechanics exercised on the verified solution.
+ * Single-rule lessons remain easy, except a working Ventilation introduction.
  */
 export function puzzleDifficultyScore(
   w: World,
   each: readonly (number | null)[],
-  par: number
+  par: number,
+  events: readonly (readonly StepEvent[])[] = [],
+  states: readonly GameState[] = []
 ): number {
   const mutations = w.puzzle.mutations;
-  // Interacting rules add a meaningful tracking burden even when the route is
-  // geometrically obvious. Preserve zero-load single-rule tutorials, except
-  // Ventilation, whose timing mechanic is the intended Warm-up challenge.
-  const ruleLoad =
-    mutations.length >= 2
-      ? mutations.length * 3.5
-      : mutations[0] === 'VENTILATION'
-        ? 3.5
-        : 0;
+  const used = routeMutationEvidence(w, events, states);
+  const ruleLoad = mutations.length >= 2
+    ? used.size * 3
+    : mutations[0] === 'VENTILATION' && used.has('VENTILATION')
+      ? 3.5
+      : 0;
   return difficultyScore(each, par) + ruleLoad;
 }
 

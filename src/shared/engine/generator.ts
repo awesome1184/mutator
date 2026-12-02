@@ -1018,12 +1018,12 @@ function evaluate(
   p.solution = res.path.join('');
   const inRange = res.par >= lo && res.par <= hi;
   const par = res.par;
-  const difficulty = puzzleDifficultyScore(w, naive.each, par);
+  const trace = replay(w, res.path);
+  const difficulty = puzzleDifficultyScore(w, naive.each, par, trace.events, trace.states);
   const hard = difficulty >= tier.difficulty;
   const withinMax = tier.maxDifficulty === undefined || difficulty <= tier.maxDifficulty;
   const slack = naive.each.reduce<number>((sum, n) => sum + (n === null ? 15 : Math.min(15, n - par)), 0);
 
-  const trace = replay(w, res.path);
   const kinds = new Set<string>();
   for (const evs of trace.events) {
     for (const e of evs) kinds.add(e.t === 'move' ? `move:${e.kind}` : e.t);
@@ -1925,10 +1925,13 @@ export function buildSafetyNetPuzzle(
 
       const world = compileWorld(candidate);
       const [lo, hi] = parRange(plan.tier, candidate.mutations);
+      const trace = replay(world, result.path);
       const difficulty = puzzleDifficultyScore(
         world,
         naiveBest(world, initialState(world), hi + 14).each,
-        candidate.par
+        candidate.par,
+        trace.events,
+        trace.states
       );
       const inRange = candidate.par >= lo && candidate.par <= hi;
       const hard = difficulty >= plan.tier.difficulty;
@@ -1965,7 +1968,9 @@ export function buildSafetyNetPuzzle(
         const directDifficulty = puzzleDifficultyScore(
           world,
           naiveBest(world, initialState(world), candidate.par + 14).each,
-          candidate.par
+          candidate.par,
+          trace.events,
+          trace.states
         );
         if (
           directDifficulty >= plan.tier.difficulty &&
@@ -2040,10 +2045,13 @@ export function buildSafetyNetPuzzle(
           withinMax(randomBest.difficulty)
         ) {
           const randomWorld = compileWorld(randomBest.puzzle);
+          const randomTrace = replay(randomWorld, parseActions(randomBest.puzzle.solution ?? '') ?? []);
           const directDifficulty = puzzleDifficultyScore(
             randomWorld,
             naiveBest(randomWorld, initialState(randomWorld), randomBest.puzzle.par + 14).each,
-            randomBest.puzzle.par
+            randomBest.puzzle.par,
+            randomTrace.events,
+            randomTrace.states
           );
           if (
             directDifficulty >= plan.tier.difficulty &&
@@ -2058,10 +2066,13 @@ export function buildSafetyNetPuzzle(
   if (plan.tier.id === 'anomaly' && bestAnomaly) {
     const [lo, hi] = parRange(plan.tier, bestAnomaly.puzzle.mutations);
     const world = compileWorld(bestAnomaly.puzzle);
+    const trace = replay(world, parseActions(bestAnomaly.puzzle.solution ?? '') ?? []);
     const difficulty = puzzleDifficultyScore(
       world,
       naiveBest(world, initialState(world), hi + 14).each,
-      bestAnomaly.puzzle.par
+      bestAnomaly.puzzle.par,
+      trace.events,
+      trace.states
     );
     if (
       hasVerifiedSolution(bestAnomaly.puzzle) &&
@@ -2082,11 +2093,12 @@ export function buildSafetyNetPuzzle(
     if (!candidate) return null;
     const [lo, hi] = parRange(plan.tier, candidate.mutations);
     const world = compileWorld(candidate);
+    const trace = replay(world, parseActions(candidate.solution ?? '') ?? []);
     return {
       par: candidate.par,
       inRange: candidate.par >= lo && candidate.par <= hi,
-      tierDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), hi + 14).each, candidate.par),
-      directDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), candidate.par + 14).each, candidate.par),
+      tierDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), hi + 14).each, candidate.par, trace.events, trace.states),
+      directDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), candidate.par + 14).each, candidate.par, trace.events, trace.states),
       mutations: [...candidate.mutations],
       grid: [...candidate.grid]
     };

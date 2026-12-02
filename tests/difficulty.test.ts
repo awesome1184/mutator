@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { difficultyOf, naiveMoves } from '../src/shared/engine/difficulty.ts';
+import { difficultyOf, difficultyScore, naiveMoves, puzzleDifficultyScore } from '../src/shared/engine/difficulty.ts';
+import type { StepEvent } from '../src/shared/engine/types.ts';
 import { initialState } from '../src/shared/engine/sim.ts';
 import { solve } from '../src/shared/engine/solver.ts';
 import { compileWorld } from '../src/shared/engine/world.ts';
@@ -68,4 +69,31 @@ test('low-charge planner avoids zero-charge dead states and reaches chargers', (
   assert.equal(par, 6);
   assert.equal(naiveMoves(w, initialState(w), 2, 20), 6);
   assert.equal(difficultyOf(w, initialState(w), par), 0);
+});
+
+test('multi-rule difficulty counts only mechanics exercised on the verified route', () => {
+  const w = compileWorld(
+    makePuzzle({
+      mutations: ['CRYO_SLICK', 'SPRINGS'],
+      ice: [co(3, 1)],
+      springs: [co(3, 2)]
+    })
+  );
+  const each = [6, 6, 6, 6, 6];
+  const base = difficultyScore(each, 6);
+  const unused: StepEvent[][] = [[]];
+  assert.equal(puzzleDifficultyScore(w, each, 6, unused, []), base);
+
+  const used: StepEvent[][] = [[
+    { t: 'slide', from: 21, to: 22 },
+    { t: 'spring', from: 22, to: 23 }
+  ]];
+  assert.equal(puzzleDifficultyScore(w, each, 6, used, []), base + 6);
+});
+
+test('one-rule tutorials do not gain difficulty merely for triggering their mechanic', () => {
+  const w = compileWorld(makePuzzle({ mutations: ['CRYO_SLICK'], ice: [co(3, 1)] }));
+  const each = [6, 6, 6, 6, 6];
+  const events: StepEvent[][] = [[{ t: 'slide', from: 21, to: 22 }]];
+  assert.equal(puzzleDifficultyScore(w, each, 6, events, []), difficultyScore(each, 6));
 });
