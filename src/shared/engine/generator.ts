@@ -12,7 +12,7 @@ import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
 import { difficultyOf, difficultyScore, naiveBest, naivePath } from './difficulty.ts';
-import { solve } from './solver.ts';
+import { solve, type SolveResult } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
@@ -997,8 +997,15 @@ function evaluate(
   const greedyBest = naive.each.slice(0, 3).reduce<number>((m, n) => Math.min(m, n ?? Infinity), Infinity);
   const furthest = Math.max(greedyBest, naive.each[3] ?? Infinity, naive.each[4] ?? Infinity);
   const hardDepth = Math.min(hi, furthest - 1);
-  let res = hardDepth >= lo ? solve(w, { maxDepth: hardDepth, maxStates: Math.min(maxSolveStates, budget.left) }) : null;
-  if (res) budget.left -= res.explored;
+  const knownActions = p.solution ? parseActions(p.solution) : null;
+  const knownResult: SolveResult | null =
+    knownActions && p.par > 0 && hasVerifiedSolution(p)
+      ? { solvable: true, par: p.par, path: knownActions, explored: 0, truncated: false }
+      : null;
+  let res: SolveResult | null =
+    knownResult ??
+    (hardDepth >= lo ? solve(w, { maxDepth: hardDepth, maxStates: Math.min(maxSolveStates, budget.left) }) : null);
+  if (res && !knownResult) budget.left -= res.explored;
   if (!res || !res.solvable) {
     // Too easy, or too big to search. Only worth pinning down if we have
     // nothing relevant to fall back on.
@@ -1931,7 +1938,18 @@ export function buildSafetyNetPuzzle(
     }
   }
 
-  if (best && plan.tier.id !== 'anomaly') return best.puzzle;
+  if (best) {
+    if (plan.tier.id !== 'anomaly') return best.puzzle;
+    const [lo, hi] = parRange(plan.tier, best.puzzle.mutations);
+    const bestWorld = compileWorld(best.puzzle);
+    const bestDifficulty = difficultyOf(bestWorld, initialState(bestWorld), best.puzzle.par);
+    if (
+      hasVerifiedSolution(best.puzzle) &&
+      bestDifficulty >= plan.tier.difficulty &&
+      best.puzzle.par >= lo &&
+      best.puzzle.par <= hi
+    ) return best.puzzle;
+  }
   throw new Error('Safety-net invariant failed for ' + dateKey + ' (' + (keptPick ?? 'no community pick') + ')');
 }
 
@@ -1997,37 +2015,9 @@ export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puz
     withinMax(report.difficulty) &&
     report.diagnostics?.inRange !== false
   ) return report.puzzle;
-
-  opts.onProgress?.({ phase: 'solving' });
-  const rescue = buildSafetyNetPuzzle(
-    dateKey,
-    plan,
-    report.puzzle.mutations,
-    report.puzzle.communityPick,
-    report.puzzle.seed + ':final-rescue'
+  throw new Error(
+    'No quality-qualified puzzle for ' + dateKey + ' (' + report.puzzle.mutations.join('+') + ')'
   );
-  opts.onProgress?.({ phase: 'verifying' });
-  const rescueBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
-  const rescueQuality = evaluate(
-    rescue,
-    plan.tier,
-    rescueBudget,
-    null,
-    true,
-    300_000,
-    opts.onProgress
-  );
-  if (
-    !rescueQuality ||
-    !rescueQuality.relevant ||
-    !rescueQuality.hard ||
-    !withinMax(rescueQuality.difficulty) ||
-    !rescueQuality.inRange ||
-    !hasVerifiedSolution(rescueQuality.puzzle)
-  ) {
-    throw new Error('No quality-qualified puzzle for ' + dateKey + ' (' + rescue.mutations.join('+') + ')');
-  }
-  return rescueQuality.puzzle;
 }
 
 export function generateWithReport(dateKey: string, opts: GenerateOptions = {}): GenerateReport {
@@ -2170,10 +2160,10 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   // combination of globally active rules. Switch to the verified safety-net
   // family, which keeps the complete mutation set whenever it can solve it.
   opts.onProgress?.({ phase: 'solving' });
-  const safety = buildSafetyNetPuzzle(dateKey, plan, mutations, communityPick, seed);
+  let safety = buildSafetyNetPuzzle(dateKey, plan, mutations, communityPick, seed);
   opts.onProgress?.({ phase: 'verifying' });
-  const safetyBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
-  const safetyScored = evaluate(
+  let safetyBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
+  let safetyScored = evaluate(
     safety,
     plan.tier,
     safetyBudget,
@@ -2182,8 +2172,47 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     300_000,
     opts.onProgress
   );
+  let safetyStatesUsed = FALLBACK_VERIFICATION_BUDGET - safetyBudget.left;
+  const isQualityQualified = (scored: Scored | null): scored is Scored => {
+    if (!scored) return false;
+    const withinMax = plan.tier.maxDifficulty === undefined || scored.difficulty <= plan.tier.maxDifficulty;
+    return scored.relevant && scored.hard && withinMax && scored.inRange &&
+      scored.puzzle.par >= 4 && hasVerifiedSolution(scored.puzzle);
+  };
+
+  // Use the same final-rescue seed for both report and production generation.
+  // A safety-net board already carries a shortest verified route, so evaluate()
+  // reuses it rather than spending a smaller second solver budget.
+  if (!isQualityQualified(safetyScored)) {
+    const rescue = buildSafetyNetPuzzle(
+      dateKey,
+      plan,
+      safety.mutations,
+      safety.communityPick,
+      safety.seed + ':final-rescue'
+    );
+    const rescueBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
+    const rescueScored = evaluate(
+      rescue,
+      plan.tier,
+      rescueBudget,
+      null,
+      false,
+      300_000,
+      opts.onProgress
+    );
+    safetyStatesUsed += FALLBACK_VERIFICATION_BUDGET - rescueBudget.left;
+    if (isQualityQualified(rescueScored)) {
+      safety = rescue;
+      safetyBudget = rescueBudget;
+      safetyScored = rescueScored;
+    }
+  }
+
   const safetyPuzzle = safetyScored?.puzzle ?? safety;
-  const safetyWithinMax = safetyScored ? (plan.tier.maxDifficulty === undefined || safetyScored.difficulty <= plan.tier.maxDifficulty) : false;
+  const safetyWithinMax = safetyScored
+    ? (plan.tier.maxDifficulty === undefined || safetyScored.difficulty <= plan.tier.maxDifficulty)
+    : false;
   const knownSafetyImpacts = new Map((safetyScored?.mutationImpacts ?? []).map((entry) => [entry.mutation, entry.impact]));
   const safetyPath = parseActions(safety.solution ?? '') ?? [];
   const safetyMutationImpacts = safety.mutations.map((mutation) => ({
@@ -2208,7 +2237,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     mutationImpacts: safetyMutationImpacts,
     fallback: true,
     attempts: attempt,
-    statesUsed: used + fallbackStatesUsed + FALLBACK_VERIFICATION_BUDGET - safetyBudget.left,
+    statesUsed: used + fallbackStatesUsed + safetyStatesUsed,
     diagnostics: {
       fallbackPar: safetyPuzzle.par,
       inRange: safetyScored?.inRange ?? false,
