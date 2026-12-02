@@ -42,7 +42,7 @@ Built with Devvit Web for Reddit's Game of the Day hackathon.
 
 | Day | Difficulty | Mutations | Par range |
 | --- | --- | --- | --- |
-| Monday | Warm-up | 1 (picked by vote) | 6–11 |
+| Monday | Warm-up | 1 (picked by vote) | 6–18 |
 | Tuesday | Standard | 2 | 8–13 |
 | Wednesday | Tricky | 2 | 9–15 |
 | Thursday | Tricky | 2 | 10–16 |
@@ -132,7 +132,7 @@ times (up to 4 each). A score of 0 means a greedy walk finds par; above about
 
 | Day | Difficulty at least |
 | --- | --- |
-| Monday | 3 (and no more than 10) |
+| Monday | 3 (and no more than 12) |
 | Tuesday | 5 (and no more than 14) |
 | Wednesday | 7 |
 | Thursday | 8 |

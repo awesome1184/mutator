@@ -749,3 +749,50 @@ test('tow: stepping away from a crate drags it after you', () => {
   assert.deepEqual(st(step(w, initialState(w), 'R'))?.crates, [at(3, 2)]);
   assert.deepEqual(st(step(w, initialState(w), 'U'))?.crates, [at(3, 1)]);
 });
+
+test('DECAY + TOW does not collapse a cracked tile while a towed crate occupies it', () => {
+  const w = compileWorld(
+    makePuzzle({
+      mutations: ['DECAY', 'CRATES', 'TOW'],
+      start: co(3, 1),
+      crates: [co(3, 0)],
+      cracked: [co(3, 1)],
+      cells: [co(0, 0), co(6, 6)],
+      exit: co(3, 6)
+    })
+  );
+  const r = step(w, initialState(w), 'R');
+  assert.ok(r.ok);
+  assert.deepEqual(r.state.crates, [at(3, 1)]);
+  assert.equal(r.state.decay[at(3, 1)], 1, 'cracked tile must hold and not collapse while crate stands on it');
+});
+
+test('PUCKS + SHUTTLES stops a sliding puck on the shuttle instead of sliding off', () => {
+  const w = compileWorld(
+    makePuzzle({
+      mutations: ['PUCKS', 'SHUTTLES'],
+      start: co(2, 2),
+      crates: [co(3, 2)],
+      shuttles: [[co(4, 2), co(5, 2), co(6, 2)]],
+      cells: [co(0, 0), co(6, 6)],
+      exit: co(0, 6)
+    })
+  );
+  const r = step(w, initialState(w), 'D');
+  assert.ok(r.ok);
+  assert.deepEqual(r.state.crates, [at(5, 2)], 'puck must be caught by shuttle and ride with it');
+});
+
+test('checkMutationImpact evaluates original route directly and ignores inactive entity differences', () => {
+  const p = makePuzzle({
+    mutations: ['MIRROR_DRONE'],
+    start: co(3, 0),
+    droneStart: co(0, 6),
+    cells: [co(3, 1), co(3, 2)],
+    exit: co(3, 3)
+  });
+  const full = solve(compileWorld(p));
+  assert.equal(full.par, 3);
+  const impact = checkMutationImpact(p, 'MIRROR_DRONE', full.par, 10_000, full.path);
+  assert.equal(impact.status, 'irrelevant', 'unused mirror drone in corner must not pass relevance check');
+});

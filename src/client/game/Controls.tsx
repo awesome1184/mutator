@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { rotateDir } from '../../shared/engine/grid.ts';
+import { delta, rotateDir } from '../../shared/engine/grid.ts';
 import type { Preview } from '../../shared/engine/forecast.ts';
 import type { Action, Dir, GameState } from '../../shared/engine/types.ts';
 import { isOverclock, isPhaseShift, type World } from '../../shared/engine/world.ts';
@@ -18,10 +18,11 @@ type Props = {
   onFocus: (a: Action | null) => void;
 };
 
-function towable(s: GameState): boolean {
-  const r = Math.floor(s.pos / 7);
-  const c = s.pos % 7;
-  return s.crates.some((x) => Math.abs(Math.floor(x / 7) - r) + Math.abs((x % 7) - c) === 1);
+function towable(w: World, s: GameState): boolean {
+  return s.crates.some((x) => {
+    const { dr, dc } = delta(s.pos, x, w.has.WRAPAROUND === true);
+    return Math.abs(dr) + Math.abs(dc) === 1;
+  });
 }
 
 const NAMES: Record<Action, string> = { U: 'Up', R: 'Right', D: 'Down', L: 'Left', W: 'Hold' };
@@ -60,7 +61,7 @@ export function Controls({ world, state, previews, canUndo, disabled, restartDis
         {surge && <span className="mod">This move goes 2 tiles</span>}
         {ghost && <span className="mod">This move can pass through a wall</span>}
         {state.stuck && <span className="mod">Stuck in mud: this move only pulls you free</span>}
-        {world.has.TOW && towable(state) && <span className="mod">Step away from a block beside you to drag it along</span>}
+        {world.has.TOW && towable(world, state) && <span className="mod">Step away from a block beside you to drag it along</span>}
       </div>
       <div className="pad-grid">
         {pad('U')}

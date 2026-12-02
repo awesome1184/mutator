@@ -16,7 +16,7 @@ import type { Action, MutationId, Puzzle, StepEvent, TierId } from '../shared/en
 import { shareText } from '../shared/scoring.ts';
 import { getApi, STANDALONE } from './lib/api.ts';
 import { play, isMuted, setMuted } from './lib/sound.ts';
-import { load, save } from './lib/storage.ts';
+import { drop, load, save } from './lib/storage.ts';
 import { Board, PAINT_INK } from './game/Board.tsx';
 import { Gauge } from './game/Gauge.tsx';
 import { MutationInteraction, Tape } from './game/Tape.tsx';
@@ -30,6 +30,7 @@ import { Rules } from './game/Rules.tsx';
 import { Tutorial } from './game/Tutorial.tsx';
 import { Sheet } from './game/Sheet.tsx';
 import { useGame } from './game/useGame.ts';
+import InfiniteWorker from './workers/infinite.worker.ts?worker&inline';
 
 type SheetId = 'tutorial' | 'rules' | 'ranks' | 'you' | 'past' | 'result' | 'infinite' | null;
 
@@ -44,6 +45,9 @@ function infiniteSeed(): string {
   return Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
 }
 
+type PendingSolve = { date: string; route: string; rewinds: number };
+const pendingKey = (date: string): string => `mutator-pending-solve:${date}`;
+
 type InfiniteWorkerRequest = { id: number; tier: TierId; index: number; seed: string };
 type InfiniteWorkerResponse =
   | { type: 'progress'; id: number; progress: GenerationProgress }
@@ -56,52 +60,82 @@ function startInfiniteWorker(
   request: InfiniteWorkerRequest,
   onProgress: (progress: GenerationProgress) => void
 ): InfiniteWorkerTask {
-  const worker = new Worker(new URL('./workers/infinite.worker.ts', import.meta.url), { type: 'module' });
   let settled = false;
+  let receivedMessage = false;
+  let worker: Worker | null = null;
+  let timer = 0;
   let resolveResult: (puzzle: Puzzle) => void = () => undefined;
   let rejectResult: (error: Error) => void = () => undefined;
   const promise = new Promise<Puzzle>((resolve, reject) => {
     resolveResult = resolve;
     rejectResult = reject;
   });
-
   const finish = (complete: () => void): void => {
     if (settled) return;
     settled = true;
-    worker.onmessage = null;
-    worker.onerror = null;
-    worker.terminate();
+    window.clearTimeout(timer);
+    if (worker) {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+      worker = null;
+    }
     complete();
   };
-
-  worker.onmessage = (event: MessageEvent<InfiniteWorkerResponse>): void => {
-    const message = event.data;
-    if (message.id !== request.id) return;
-    if (message.type === 'progress') {
-      onProgress(message.progress);
-    } else if (message.type === 'result') {
-      finish(() => resolveResult(message.puzzle));
-    } else {
-      finish(() => rejectResult(new Error(message.message)));
-    }
+  const runOnMainThread = (): void => {
+    if (settled) return;
+    timer = window.setTimeout(() => {
+      void import('../shared/engine/generator.ts')
+        .then(({ generateInfinitePuzzle }) => {
+          if (settled) return;
+          const puzzle = generateInfinitePuzzle(request.tier, request.index, request.seed, onProgress);
+          finish(() => resolveResult(puzzle));
+        })
+        .catch((error) => {
+          finish(() => rejectResult(error instanceof Error ? error : new Error(String(error))));
+        });
+    }, 20);
   };
-
-  worker.onerror = (event: ErrorEvent): void => {
-    finish(() => rejectResult(new Error(event.message || 'The puzzle generator worker stopped unexpectedly.')));
-  };
-
   try {
+    worker = new InfiniteWorker();
+    worker.onmessage = (event: MessageEvent<InfiniteWorkerResponse>): void => {
+      receivedMessage = true;
+      const message = event.data;
+      if (message.id !== request.id) return;
+      if (message.type === 'progress') {
+        onProgress(message.progress);
+      } else if (message.type === 'result') {
+        finish(() => resolveResult(message.puzzle));
+      } else {
+        finish(() => rejectResult(new Error(message.message)));
+      }
+    };
+    worker.onerror = (event: ErrorEvent): void => {
+      if (!receivedMessage) {
+        if (worker) {
+          worker.onmessage = null;
+          worker.onerror = null;
+          worker.terminate();
+          worker = null;
+        }
+        runOnMainThread();
+        return;
+      }
+      finish(() => rejectResult(new Error(event.message || 'The puzzle generator worker stopped unexpectedly.')));
+    };
     worker.postMessage(request);
-  } catch (error) {
-    finish(() => rejectResult(error instanceof Error ? error : new Error(String(error))));
+  } catch {
+    if (worker) {
+      worker.terminate();
+      worker = null;
+    }
+    runOnMainThread();
   }
-
   return {
     promise,
     cancel: () => finish(() => rejectResult(new Error('Puzzle generation cancelled.')))
   };
 }
-
 function buzz(pattern: number | number[]): void {
   try {
     navigator.vibrate?.(pattern);
@@ -234,6 +268,9 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
           showToast(res.error ?? 'That solve was not accepted.');
           return;
         }
+        if (!loggedIn && !practice) {
+          save(pendingKey(data.date), { date: data.date, route, rewinds } satisfies PendingSolve);
+        }
         setData((d) => ({
           ...d,
           me: res.me ?? d.me,
@@ -250,12 +287,45 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         setSubmitting(false);
       }
     },
-    [data.date, reducedMotion, infinite]
+    [data.date, reducedMotion, infinite, loggedIn, practice]
   );
 
   const game = useGame(puzzle, practice, onSolved);
   const { world, run, state } = game;
   const previews = useMemo(() => previewActions(world, state), [world, state]);
+  useEffect(() => {
+    if (!loggedIn || infinite) return;
+    const pending = load<PendingSolve | null>(pendingKey(data.date), null);
+    if (!pending || pending.date !== data.date) return;
+    if (data.result && solvedOfficially) {
+      drop(pendingKey(data.date));
+      return;
+    }
+    void (async () => {
+      try {
+        const api = await getApi();
+        const res: SubmitResponse = await api.submit(pending);
+        if (!res.accepted || !res.result) return;
+        drop(pendingKey(data.date));
+        const actions = parseActions(pending.route);
+        if (actions) game.load(actions, pending.rewinds);
+        setData((d) => ({
+          ...d,
+          me: res.me ?? d.me,
+          day: res.day,
+          board: res.board,
+          result: res.result
+        }));
+        if (res.puzzle) setPuzzle(res.puzzle);
+        setLastResult(res.result);
+        setPractice(true);
+        setSheet('result');
+        showToast('Your solve was saved to your account.');
+      } catch {
+        // Keep pending solve in localStorage for next retry
+      }
+    })();
+  }, [loggedIn, data.date, solvedOfficially, infinite, game]);
   const infiniteGenerationRef = useRef(0);
   const infiniteWorkerRef = useRef<InfiniteWorkerTask | null>(null);
   const dailySnapshotRef = useRef<{ puzzle: Puzzle; practice: boolean; lastResult: Result | null; sheet: SheetId } | null>(null);
@@ -330,6 +400,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   const act = useCallback(
     (a: Action) => {
       if (state.solved || replaying || sheet || generatingInfinite) return;
+      if (expandedMutation) setExpandedMutation(null);
       const res = game.move(a);
       if (!res.ok) {
         play('bump');
@@ -344,7 +415,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
         save('mutator-hint-seen', true);
       }
     },
-    [state.solved, replaying, sheet, game, hintSeen, generatingInfinite]
+    [state.solved, replaying, sheet, game, hintSeen, generatingInfinite, expandedMutation, world.has.LOW_CHARGE]
   );
 
   const undo = useCallback(() => {
@@ -362,6 +433,10 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
   // Keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && expandedMutation) {
+        setExpandedMutation(null);
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (sheet) return;
       const k = e.key.toLowerCase();
@@ -381,7 +456,7 @@ function Game({ initial, onOpenDate }: { initial: StateResponse; onOpenDate: (d:
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [act, undo, restart, sheet]);
+  }, [act, undo, restart, sheet, expandedMutation]);
 
   // Sheets that need data.
   useEffect(() => {

@@ -5,14 +5,14 @@
 // candidate boards are scored for range, difficulty, and mutation relevance.
 // A deterministic playability fallback protects publication when quality search fails.
 
-import { CELLS, DIRS, N, chebyshev, colOf, idx, manhattan, parseActions, ringOf, rowOf, stepIdx, toCoord, toIdx } from './grid.ts';
+import { CELLS, DIRS, N, chebyshev, colOf, idx, manhattan, parseActions, ringOf, rowOf, stepIdx, toCoord, toIdx, wrapIdx } from './grid.ts';
 import { addDays, todayKey, weekdayOf } from './date.ts';
 import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
-import { difficultyOf, difficultyScore, naiveBest, naivePath } from './difficulty.ts';
-import { solve } from './solver.ts';
+import { puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
+import { solve, type SolveResult } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
@@ -395,8 +395,9 @@ export function buildBoard(
   // Wall in a target (the exit or a cell) except for one entrance, and return
   // the entrance, or -1 if the target's surroundings are already in use.
   const pocket = (target: number): number => {
-    if (has('WRAPAROUND') || target < 0) return -1;
-    const open = DIR_LIST.map((d) => stepIdx(target, d)).filter((j) => j >= 0 && !b.wall[j]);
+    if (target < 0) return -1;
+    const neighbour = (d: Dir): number => has('WRAPAROUND') ? wrapIdx(target, d) : stepIdx(target, d);
+    const open = DIR_LIST.map(neighbour).filter((j) => j >= 0 && !b.wall[j]);
     if (open.length < 2 || open.some((j) => b.occ[j] || b.ring[j] || b.gaps.includes(j))) return -1;
     const entrance = rng.pick(open);
     for (const j of open) if (j !== entrance) setWall(j);
@@ -426,7 +427,7 @@ export function buildBoard(
   // and back through a single entrance instead of making the board look busy.
   const wantsObjectiveDetour = tier.id === 'warmup' || rng.next() < pocketOdds;
 
-  if (wantsObjectiveDetour && !has('PAINT') && !has('KEYS') && !has('WRAPAROUND')) {
+  if (wantsObjectiveDetour && !has('PAINT') && !has('KEYS')) {
     const targets = rng.shuffle([...new Set([pocketTarget(), exit, cellA, cellB])]);
     let pocketed = false;
     for (const target of targets) {
@@ -797,6 +798,7 @@ export function ablate(p: Puzzle, m: MutationId): Puzzle {
   if (m === 'MAGNETISM') clear.push(...p.magnets);
   if (m === 'TURNTABLES') clear.push(...p.turntables);
   if (m === 'TETHER_PYLON' && p.tether) clear.push(p.tether);
+  if (m === 'LASERS' && p.lasers) clear.push(...p.lasers);
   if (clear.length) {
     q.grid = p.grid.map((row, r) =>
       row
@@ -819,17 +821,13 @@ export type MutationImpact = {
   explored: number;
 };
 
-/** Fingerprint the optimal play, not just its action string: forced movement can alter
- * the courier's route even when the same inputs are optimal with or without a rule. */
+/** Fingerprint only the courier's actions and position/cell progression so unused entities cannot fake relevance. */
 function routeSignature(p: Puzzle, path: readonly Action[]): string {
   const trace = replay(compileWorld(p), path);
   if (!trace.ok || !trace.solved) return 'invalid';
   return [
     path.join(''),
-    ...trace.states.map((s) =>
-      [s.pos, s.got, s.cells.join('.'), s.crates.join('.'), s.drone, s.echo, s.pursuer,
-       Number(s.doorsOpen), s.paint, s.keys, s.keysTaken, s.locksOpen].join(',')
-    )
+    ...trace.states.map((s) => `${s.pos},${s.got}`)
   ].join('|');
 }
 
@@ -856,10 +854,9 @@ export function checkMutationImpact(
     return { status: 'unknown', parWithout: null, explored: result.explored };
   }
   if (result.solvable && result.par === par) {
-    // A mutation can leave Par unchanged while still forcing a different optimal
-    // route (for example, Magnetism's pull or Flood closing a shortcut). Only
-    // accept that as relevance when the complete replayed state path differs.
-    if (referencePath && routeSignature(p, referencePath) !== routeSignature(without, result.path)) {
+    // Test the original winning route directly against the ablated puzzle: if it still
+    // solves in the same Par with the identical courier trajectory, the mutation had no impact.
+    if (referencePath && routeSignature(p, referencePath) !== routeSignature(without, referencePath)) {
       return { status: 'matters', evidence: 'route', parWithout: result.par, explored: result.explored };
     }
     return { status: 'irrelevant', parWithout: result.par, explored: result.explored };
@@ -986,7 +983,7 @@ function evaluate(
   budget: Budget,
   best: Scored | null,
   climb = false,
-  maxSolveStates = 45_000,
+  maxSolveStates = 80_000,
   onProgress?: (progress: GenerationProgress) => void
 ): Scored | null {
   const w = compileWorld(p);
@@ -1000,8 +997,15 @@ function evaluate(
   const greedyBest = naive.each.slice(0, 3).reduce<number>((m, n) => Math.min(m, n ?? Infinity), Infinity);
   const furthest = Math.max(greedyBest, naive.each[3] ?? Infinity, naive.each[4] ?? Infinity);
   const hardDepth = Math.min(hi, furthest - 1);
-  let res = hardDepth >= lo ? solve(w, { maxDepth: hardDepth, maxStates: Math.min(maxSolveStates, budget.left) }) : null;
-  if (res) budget.left -= res.explored;
+  const knownActions = p.solution ? parseActions(p.solution) : null;
+  const knownResult: SolveResult | null =
+    knownActions && p.par > 0 && hasVerifiedSolution(p)
+      ? { solvable: true, par: p.par, path: knownActions, explored: 0, truncated: false }
+      : null;
+  let res: SolveResult | null =
+    knownResult ??
+    (hardDepth >= lo ? solve(w, { maxDepth: hardDepth, maxStates: Math.min(maxSolveStates, budget.left) }) : null);
+  if (res && !knownResult) budget.left -= res.explored;
   if (!res || !res.solvable) {
     // Too easy, or too big to search. Only worth pinning down if we have
     // nothing relevant to fall back on.
@@ -1014,16 +1018,17 @@ function evaluate(
   p.solution = res.path.join('');
   const inRange = res.par >= lo && res.par <= hi;
   const par = res.par;
-  const difficulty = difficultyScore(naive.each, par);
+  const trace = replay(w, res.path);
+  const difficulty = puzzleDifficultyScore(w, naive.each, par, trace.events, trace.states);
   const hard = difficulty >= tier.difficulty;
+  const withinMax = tier.maxDifficulty === undefined || difficulty <= tier.maxDifficulty;
   const slack = naive.each.reduce<number>((sum, n) => sum + (n === null ? 15 : Math.min(15, n - par)), 0);
 
-  const trace = replay(w, res.path);
   const kinds = new Set<string>();
   for (const evs of trace.events) {
     for (const e of evs) kinds.add(e.t === 'move' ? `move:${e.kind}` : e.t);
   }
-  let relevant = inRange && (hard || (!climb && tier.id !== 'warmup'));
+  let relevant = inRange && ((hard && withinMax) || (!climb && tier.id !== 'warmup' && withinMax));
   let decayFlat = false;
   const mutationImpacts: { mutation: MutationId; impact: MutationImpact }[] = [];
   // Check every active mutation independently. Only a completed ablation is
@@ -1044,6 +1049,7 @@ function evaluate(
       if (impact.status !== 'matters') {
         relevant = false;
         if (m === 'DECAY' && impact.status === 'irrelevant') decayFlat = true;
+        if (climb) break;
       }
     }
   }
@@ -1052,12 +1058,13 @@ function evaluate(
   const target = (lo + hi) / 2;
   // In order: par in range, every mutation matters, hard enough, then a
   // bigger gap (up to a point) and a par near the middle of the range.
-  const tooHard = tier.maxDifficulty !== undefined && difficulty > tier.maxDifficulty;
+  const parBonus = mutationImpacts.filter((m) => m.impact.status === 'matters' && m.impact.evidence === 'par').length * 35;
   const score =
     (inRange ? 400 : 0) +
     (relevant ? 200 : 0) +
-    (hard ? 100 : 0) -
-    (tooHard ? 60 : 0) +
+    (hard && withinMax ? 100 : 0) -
+    (!withinMax ? 250 : 0) +
+    parBonus +
     Math.min(difficulty, tier.difficulty + 3) * 8 -
     Math.abs(res.par - target) * 2 +
     kinds.size;
@@ -1272,7 +1279,7 @@ function climb(
     const q = perturb(cur.puzzle, rng, path);
     if (!q) continue;
     climbStats.steps++;
-    const sc = evaluate(q, tier, budget, null, true, 45_000, onProgress);
+    const sc = evaluate(q, tier, budget, null, true, 80_000, onProgress);
     if (!sc) continue;
     climbStats.maxSlackSeen = Math.max(climbStats.maxSlackSeen, sc.slack);
     // Ties are accepted so the search can cross flat ground.
@@ -1281,7 +1288,8 @@ function climb(
       climbStats.accepted++;
     }
     if (cur.score > best.score) best = cur;
-    if (cur.hard && cur.relevant && cur.inRange) break;
+    const curWithinMax = tier.maxDifficulty === undefined || cur.difficulty <= tier.maxDifficulty;
+    if (cur.hard && curWithinMax && cur.relevant && cur.inRange) break;
   }
   climbStats.endSlack = cur.slack;
   return best;
@@ -1469,6 +1477,59 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
     p.flood = { edge: skittishMagnetic ? 'L' : 'R' };
     if (!skittishMagnetic) p.exit = { r: 3, c: 4 };
   }
+
+  // A one-way gate blocks the short central crossing. The ice patch accelerates
+  // the only useful upper detour without making it as short as the blocked route.
+  if (mutations.length === 2 && has('CRYO_SLICK') && has('ONE_WAY_GATES')) {
+    p.grid = [
+      '#######',
+      '#####.#',
+      '.......',
+      '.......',
+      '.......',
+      '#####.#',
+      '#######'
+    ];
+    p.start = { r: 3, c: 0 };
+    p.cells = [
+      { r: 1, c: 5 },
+      { r: 5, c: 5 }
+    ];
+    p.exit = { r: 3, c: 6 };
+    p.oneWays = [{ r: 3, c: 3, dir: 'L' }];
+    p.ice = [{ r: 2, c: 2 }];
+  }
+
+  // The spring skips the centre wall on the start-to-exit lane. Wraparound
+  // separately joins the top and bottom objectives, so both rules alter Par.
+  if (mutations.length === 2 && has('WRAPAROUND') && has('SPRINGS')) {
+    p.grid = ['.......', '.#...#.', '.......', '...#...', '.......', '.#...#.', '.......'];
+    p.start = { r: 3, c: 1 };
+    p.cells = [
+      { r: 0, c: 3 },
+      { r: 6, c: 3 }
+    ];
+    p.exit = { r: 3, c: 5 };
+    p.springs = [{ r: 3, c: 2 }];
+  }
+
+  // The Anomaly pick combines a reflector turn, a mud stop on the second
+  // reflector, and wraparound access between opposite-edge objectives.
+  if (mutations.length === 3 && has('REFLECTORS') && has('MUD') && has('WRAPAROUND')) {
+    p.grid = ['.......', '.#...#.', '.......', '...#...', '.......', '.#...#.', '.......'];
+    p.start = { r: 3, c: 1 };
+    p.cells = [
+      { r: 0, c: 3 },
+      { r: 6, c: 3 }
+    ];
+    p.exit = { r: 3, c: 5 };
+    p.reflectors = [
+      { r: 3, c: 2, rot: 1 },
+      { r: 4, c: 2, rot: 1 }
+    ];
+    p.mud = [{ r: 4, c: 2 }];
+  }
+
   return p;
 }
 
@@ -1654,6 +1715,8 @@ function addSafetyMaze(
   const rng = new SeededRng(seed + ':safety-maze:' + variant);
   const grid = puzzle.grid.map((row) => row.split(''));
   const reserved = new Uint8Array(CELLS);
+  const neighbour = (at: number, dir: Dir): number =>
+    puzzle.mutations.includes('WRAPAROUND') ? wrapIdx(at, dir) : stepIdx(at, dir);
   const mark = (coord: Coord | null | undefined): void => {
     if (!coord) return;
     reserved[toIdx(coord)] = 1;
@@ -1681,18 +1744,47 @@ function addSafetyMaze(
   // Reserve effect destinations as well as the fixtures themselves. Otherwise
   // the maze can wall off a vent's push or every possible reflector exit.
   for (const vent of puzzle.vents) {
-    const landing = stepIdx(toIdx(vent), vent.dir);
+    const landing = neighbour(toIdx(vent), vent.dir);
     if (landing >= 0) reserved[landing] = 1;
   }
   for (const reflector of puzzle.reflectors) {
     for (const dir of DIR_LIST) {
-      const landing = stepIdx(toIdx(reflector), dir);
+      const landing = neighbour(toIdx(reflector), dir);
       if (landing >= 0) reserved[landing] = 1;
     }
   }
   markMany(puzzle.oneWays);
   markMany(puzzle.vents);
   markMany(puzzle.phaseTiles);
+  const opposite: Record<Dir, Dir> = { U: 'D', R: 'L', D: 'U', L: 'R' };
+  // A one-way gate needs both its permitted approach and its exit kept open.
+  for (const gate of puzzle.oneWays) {
+    const at = toIdx(gate);
+    for (const dir of [opposite[gate.dir], gate.dir]) {
+      const lane = neighbour(at, dir);
+      if (lane >= 0) reserved[lane] = 1;
+    }
+  }
+  // Ice needs at least one tile to slide onto; otherwise the safety maze can
+  // turn every slick patch into decorative floor.
+  for (const tile of puzzle.ice) {
+    const at = toIdx(tile);
+    for (const dir of DIR_LIST) {
+      const landing = neighbour(at, dir);
+      if (landing >= 0) reserved[landing] = 1;
+    }
+  }
+  // Springs jump two tiles in the travel direction. Preserve their approach
+  // and landing cells in every direction so the maze cannot disable them.
+  for (const spring of puzzle.springs ?? []) {
+    const at = toIdx(spring);
+    for (const dir of DIR_LIST) {
+      const entry = neighbour(at, dir);
+      const landing = entry >= 0 ? neighbour(entry, dir) : -1;
+      if (entry >= 0) reserved[entry] = 1;
+      if (landing >= 0) reserved[landing] = 1;
+    }
+  }
   mark(puzzle.pursuerStart);
   markMany(puzzle.crates);
   markMany(puzzle.springs);
@@ -1719,7 +1811,8 @@ function addSafetyMaze(
     : [...puzzle.cells, puzzle.exit];
   const targets = rng.shuffle(pocketTargets);
   for (const target of targets) {
-    const neighbours = DIR_LIST.map((dir) => stepIdx(toIdx(target), dir)).filter((i) => i >= 0);
+    const targetAt = toIdx(target);
+    const neighbours = DIR_LIST.map((dir) => neighbour(targetAt, dir)).filter((i) => i >= 0);
     if (neighbours.length < 3) continue;
     if (neighbours.some((i) => reserved[i] || grid[rowOf(i)]?.[colOf(i)] !== '.')) continue;
     let entrance = rng.pick(neighbours);
@@ -1727,8 +1820,8 @@ function addSafetyMaze(
       // Choose the approach with a wall immediately behind the courier.
       // That wall absorbs the cell's repulsion and makes the + cell collectable.
       for (const dir of DIRS) {
-        const candidate = stepIdx(toIdx(target), dir);
-        const backstop = candidate >= 0 ? stepIdx(candidate, dir) : -1;
+        const candidate = neighbour(toIdx(target), dir);
+        const backstop = candidate >= 0 ? neighbour(candidate, dir) : -1;
         if (
           candidate >= 0 &&
           neighbours.includes(candidate) &&
@@ -1791,10 +1884,12 @@ export function buildSafetyNetPuzzle(
   const sets: MutationId[][] = [completeMutations];
 
   const wallTargets = plan.tier.id === 'anomaly'
-    ? ([22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
-    : ([11, 10, 9, 8, 7, 6, 6, 5] as const);
-  const pocketCount = plan.tier.id === 'anomaly' ? 3 : 1;
+    ? ([34, 32, 30, 28, 26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
+    : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
+  const pocketCount = plan.tier.id === 'anomaly' ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
+  const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
   let best: { puzzle: Puzzle; score: number } | null = null;
+  let bestAnomaly: { puzzle: Puzzle; score: number } | null = null;
 
   for (const active of sets) {
     const selectedMutations = keptPick
@@ -1809,14 +1904,86 @@ export function buildSafetyNetPuzzle(
         activeMutations.push(new SeededRng(seed + ':host:' + catalyst).pick(hosts));
       }
     }
-    // The curated rescue is deliberately stable, but some three-rule
-    // combinations need a different topology. Give Anomaly one additional
-    // deterministic search using the same builder, solver, difficulty model,
-    // and mutation-ablation proof as ordinary generation.
-    if (plan.tier.id === 'anomaly') {
-      // Match the normal generator's deterministic search scale. A handful
-      // of emergency attempts is not enough to find quality three-rule boards.
-      const searchBudget: Budget = { left: 2_000_000 };
+    const base = fallbackPuzzle(dateKey, plan, activeMutations, pick, seed);
+    let bestForSet: { puzzle: Puzzle; score: number } | null = null;
+
+    for (let variant = 0; variant < wallTargets.length; variant++) {
+      const mirrored = variant >= 4 && !activeMutations.includes('TURNTABLES');
+      const transformed = transformSafetyPuzzle(base, variant % 4, mirrored);
+      const candidate = addSafetyMaze(
+        transformed,
+        seed + ':' + activeMutations.join('+'),
+        variant,
+        wallTargets[variant] as number,
+        pocketCount
+      );
+      const result = solve(compileWorld(candidate), { maxDepth: 40, maxStates: 500_000 });
+      if (!result.solvable || result.truncated) continue;
+      candidate.par = result.par;
+      candidate.solution = result.path.join('');
+      if (!hasVerifiedSolution(candidate)) continue;
+
+      const world = compileWorld(candidate);
+      const [lo, hi] = parRange(plan.tier, candidate.mutations);
+      const trace = replay(world, result.path);
+      const difficulty = puzzleDifficultyScore(
+        world,
+        naiveBest(world, initialState(world), hi + 14).each,
+        candidate.par,
+        trace.events,
+        trace.states
+      );
+      const inRange = candidate.par >= lo && candidate.par <= hi;
+      const hard = difficulty >= plan.tier.difficulty;
+      let relevant = false;
+      if (candidate.mutations.length > 0) {
+        relevant = candidate.mutations.every(
+          (mutation) =>
+            checkMutationImpact(
+              candidate,
+              mutation,
+              candidate.par,
+              Math.min(ABLATION_MAX_STATES, 100_000),
+              result.path
+            ).status === 'matters'
+        );
+      }
+
+      // Hardness comes first. Among equally hard layouts, prefer the
+      // denser maze instead of rewarding a long but obvious straight route.
+      const wallCount = candidate.grid.reduce(
+        (total, row) => total + [...row].filter((tile) => tile === '#').length,
+        0
+      );
+      const score =
+        (hard && withinMax(difficulty) ? 1_000_000 : 0) +
+        (relevant ? 500_000 : 0) +
+        (inRange ? 200_000 : 0) +
+        Math.min(difficulty, 30) * 10_000 +
+        wallCount * 100 +
+        Math.min(candidate.par, hi) +
+        candidate.mutations.length;
+      if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
+      if (plan.tier.id === 'anomaly' && hard && inRange) {
+        const directDifficulty = puzzleDifficultyScore(
+          world,
+          naiveBest(world, initialState(world), candidate.par + 14).each,
+          candidate.par,
+          trace.events,
+          trace.states
+        );
+        if (
+          directDifficulty >= plan.tier.difficulty &&
+          (!bestAnomaly || score > bestAnomaly.score)
+        ) bestAnomaly = { puzzle: candidate, score };
+      }
+      if (relevant && hard && withinMax(difficulty) && inRange) return candidate;
+    }
+
+    if (bestForSet && (!best || bestForSet.score > best.score)) best = bestForSet;
+
+    if (plan.tier.id === 'anomaly' || !bestForSet || bestForSet.score < 1_700_000) {
+      const searchBudget: Budget = { left: 2_800_000 };
       const searchAttempts = 120;
       let randomBest: Scored | null = null;
       for (let attempt = 0; attempt < searchAttempts && searchBudget.left > 0; attempt++) {
@@ -1839,15 +2006,13 @@ export function buildSafetyNetPuzzle(
           searchBudget,
           randomBest,
           false,
-          45_000
+          80_000
         );
         if (!scored) continue;
         if (!randomBest || scored.score > randomBest.score) randomBest = scored;
-        if (scored.relevant && scored.hard && scored.inRange) return scored.puzzle;
+        if (scored.relevant && scored.hard && withinMax(scored.difficulty) && scored.inRange) return scored.puzzle;
       }
-      // The normal generator climbs promising boards after its first pass.
-      // Give emergency Anomaly generation the same recovery mechanism.
-      if (randomBest && (!randomBest.relevant || !randomBest.hard || !randomBest.inRange)) {
+      if (randomBest && (!randomBest.relevant || !randomBest.hard || !withinMax(randomBest.difficulty) || !randomBest.inRange)) {
         const climbBudget: Budget = { left: 900_000 };
         const climbed = climb(
           randomBest,
@@ -1858,91 +2023,90 @@ export function buildSafetyNetPuzzle(
           80
         );
         if (climbed.score > randomBest.score) randomBest = climbed;
-        if (randomBest.relevant && randomBest.hard && randomBest.inRange) return randomBest.puzzle;
+        if (randomBest.relevant && randomBest.hard && withinMax(randomBest.difficulty) && randomBest.inRange) return randomBest.puzzle;
       }
-
-      // Keep the strongest searched/climbed candidate as a fallback rather
-      // than throwing it away merely because it missed one quality gate.
       if (randomBest) {
         const randomWalls = randomBest.puzzle.grid.reduce(
           (total, row) => total + [...row].filter((tile) => tile === '#').length,
           0
         );
         const randomScore =
-          (randomBest.hard ? 1_000_000 : 0) +
+          (randomBest.hard && withinMax(randomBest.difficulty) ? 1_000_000 : 0) +
           (randomBest.relevant ? 500_000 : 0) +
           (randomBest.inRange ? 200_000 : 0) +
           Math.min(randomBest.difficulty, 30) * 10_000 +
           randomWalls * 100 +
           Math.min(randomBest.puzzle.par, 22) +
           randomBest.puzzle.mutations.length;
-        if (!best || randomScore > best.score) {
-          best = { puzzle: randomBest.puzzle, score: randomScore };
+        if (
+          plan.tier.id === 'anomaly' &&
+          randomBest.hard &&
+          randomBest.inRange &&
+          withinMax(randomBest.difficulty)
+        ) {
+          const randomWorld = compileWorld(randomBest.puzzle);
+          const randomTrace = replay(randomWorld, parseActions(randomBest.puzzle.solution ?? '') ?? []);
+          const directDifficulty = puzzleDifficultyScore(
+            randomWorld,
+            naiveBest(randomWorld, initialState(randomWorld), randomBest.puzzle.par + 14).each,
+            randomBest.puzzle.par,
+            randomTrace.events,
+            randomTrace.states
+          );
+          if (
+            directDifficulty >= plan.tier.difficulty &&
+            (!bestAnomaly || randomScore > bestAnomaly.score)
+          ) bestAnomaly = { puzzle: randomBest.puzzle, score: randomScore };
         }
+        if (!best || randomScore > best.score) best = { puzzle: randomBest.puzzle, score: randomScore };
       }
     }
-
-    const base = fallbackPuzzle(dateKey, plan, activeMutations, pick, seed);
-    let bestForSet: { puzzle: Puzzle; score: number } | null = null;
-
-    for (let variant = 0; variant < wallTargets.length; variant++) {
-      const mirrored = variant >= 4 && !activeMutations.includes('TURNTABLES');
-      const transformed = transformSafetyPuzzle(base, variant % 4, mirrored);
-      const candidate = addSafetyMaze(
-        transformed,
-        seed + ':' + activeMutations.join('+'),
-        variant,
-        wallTargets[variant] as number,
-        pocketCount
-      );
-      const result = solve(compileWorld(candidate), { maxDepth: 40, maxStates: 500_000 });
-      if (!result.solvable || result.truncated) continue;
-      candidate.par = result.par;
-      candidate.solution = result.path.join('');
-      if (!hasVerifiedSolution(candidate)) continue;
-
-      const world = compileWorld(candidate);
-      const difficulty = difficultyOf(world, initialState(world), candidate.par);
-      const [lo, hi] = parRange(plan.tier, candidate.mutations);
-      const inRange = candidate.par >= lo && candidate.par <= hi;
-      const hard = difficulty >= plan.tier.difficulty;
-      let relevant = false;
-      if (hard && inRange && candidate.mutations.length > 0) {
-        relevant = candidate.mutations.every(
-          (mutation) =>
-            checkMutationImpact(
-              candidate,
-              mutation,
-              candidate.par,
-              Math.min(ABLATION_MAX_STATES, 100_000),
-              result.path
-            ).status === 'matters'
-        );
-      }
-
-      // Hardness comes first. Among equally hard layouts, prefer the
-      // denser maze instead of rewarding a long but obvious straight route.
-      const wallCount = candidate.grid.reduce(
-        (total, row) => total + [...row].filter((tile) => tile === '#').length,
-        0
-      );
-      const score =
-        (hard ? 1_000_000 : 0) +
-        (relevant ? 500_000 : 0) +
-        (inRange ? 200_000 : 0) +
-        Math.min(difficulty, 30) * 10_000 +
-        wallCount * 100 +
-        Math.min(candidate.par, hi) +
-        candidate.mutations.length;
-      if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
-      if (relevant && hard && inRange) return candidate;
-    }
-
-    if (bestForSet && (!best || bestForSet.score > best.score)) best = bestForSet;
   }
 
-  if (best) return best.puzzle;
-  throw new Error('Safety-net invariant failed for ' + dateKey + ' (' + (keptPick ?? 'no community pick') + ')');
+  if (plan.tier.id === 'anomaly' && bestAnomaly) {
+    const [lo, hi] = parRange(plan.tier, bestAnomaly.puzzle.mutations);
+    const world = compileWorld(bestAnomaly.puzzle);
+    const trace = replay(world, parseActions(bestAnomaly.puzzle.solution ?? '') ?? []);
+    const difficulty = puzzleDifficultyScore(
+      world,
+      naiveBest(world, initialState(world), hi + 14).each,
+      bestAnomaly.puzzle.par,
+      trace.events,
+      trace.states
+    );
+    if (
+      hasVerifiedSolution(bestAnomaly.puzzle) &&
+      difficulty >= plan.tier.difficulty &&
+      bestAnomaly.puzzle.par >= lo &&
+      bestAnomaly.puzzle.par <= hi
+    ) return bestAnomaly.puzzle;
+  }
+  if (best && plan.tier.id !== 'anomaly') return best.puzzle;
+  const explain = (candidate: Puzzle | null): null | {
+    par: number;
+    inRange: boolean;
+    tierDifficulty: number;
+    directDifficulty: number;
+    mutations: MutationId[];
+    grid: string[];
+  } => {
+    if (!candidate) return null;
+    const [lo, hi] = parRange(plan.tier, candidate.mutations);
+    const world = compileWorld(candidate);
+    const trace = replay(world, parseActions(candidate.solution ?? '') ?? []);
+    return {
+      par: candidate.par,
+      inRange: candidate.par >= lo && candidate.par <= hi,
+      tierDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), hi + 14).each, candidate.par, trace.events, trace.states),
+      directDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), candidate.par + 14).each, candidate.par, trace.events, trace.states),
+      mutations: [...candidate.mutations],
+      grid: [...candidate.grid]
+    };
+  };
+  throw new Error(
+    'Safety-net invariant failed for ' + dateKey + ' (' + (keptPick ?? 'no community pick') + '): ' +
+    JSON.stringify({ best: explain(best?.puzzle ?? null), bestAnomaly: explain(bestAnomaly?.puzzle ?? null) })
+  );
 }
 
 /**
@@ -1997,43 +2161,29 @@ export function generateInfinitePuzzle(
 export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puzzle {
   const report = generateWithReport(dateKey, opts);
   const plan = dayPlan(dateKey);
-  const requireAnomalyQuality = plan.tier.id === 'anomaly';
+  const withinMax = (difficulty: number): boolean =>
+    plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
   opts.onProgress?.({ phase: 'verifying' });
-  // Lower tiers may use a simple playable rescue. Anomaly may not: its
-  // three-rule daily board must pass both the difficulty and ablation gates.
   if (
     hasVerifiedSolution(report.puzzle) &&
-    (!requireAnomalyQuality || (report.relevant && report.hard && report.diagnostics?.inRange !== false))
+    report.relevant &&
+    report.hard &&
+    withinMax(report.difficulty) &&
+    report.diagnostics?.inRange !== false
   ) return report.puzzle;
-
-  opts.onProgress?.({ phase: 'solving' });
-  const rescue = buildSafetyNetPuzzle(
-    dateKey,
-    plan,
-    report.puzzle.mutations,
-    report.puzzle.communityPick,
-    report.puzzle.seed + ':final-rescue'
+  throw new Error(
+    'No quality-qualified puzzle for ' + dateKey + ' (' + report.puzzle.mutations.join('+') + '): ' +
+    JSON.stringify({
+      par: report.puzzle.par,
+      verified: hasVerifiedSolution(report.puzzle),
+      relevant: report.relevant,
+      hard: report.hard,
+      difficulty: report.difficulty,
+      inRange: report.diagnostics?.inRange ?? null,
+      mutationImpacts: report.mutationImpacts,
+      diagnostics: report.diagnostics
+    })
   );
-  opts.onProgress?.({ phase: 'verifying' });
-  if (!hasVerifiedSolution(rescue)) {
-    throw new Error('Safety-net solution verification failed for ' + dateKey);
-  }
-  if (!requireAnomalyQuality) return rescue;
-
-  const rescueBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
-  const rescueQuality = evaluate(
-    rescue,
-    plan.tier,
-    rescueBudget,
-    null,
-    true,
-    300_000,
-    opts.onProgress
-  );
-  if (!rescueQuality || !rescueQuality.relevant || !rescueQuality.hard || !rescueQuality.inRange || !hasVerifiedSolution(rescueQuality.puzzle)) {
-    throw new Error('No difficulty-qualified safety-net puzzle for ' + dateKey + ' (' + rescue.mutations.join('+') + ')');
-  }
-  return rescueQuality.puzzle;
 }
 
 export function generateWithReport(dateKey: string, opts: GenerateOptions = {}): GenerateReport {
@@ -2063,7 +2213,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   const seed = opts.seed ?? `${dateKey}:v${BOARD_SEED_VERSION}:${mutations.join('+')}`;
   const maxAttempts = opts.maxAttempts ?? 120;
   // A fixed state budget (not a clock) keeps generation deterministic.
-  const budget: Budget = { left: opts.stateBudget ?? 2_000_000 };
+  const budget: Budget = { left: opts.stateBudget ?? 2_800_000 };
   const startBudget = budget.left;
   let best: Scored | null = null;
   let bestChecked: Scored | null = null;
@@ -2077,20 +2227,21 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     const board = buildBoard(dateKey, plan, mutations, communityPick, seed, attempt);
     if (!board) continue;
     if (mutations.includes('DECAY') && !placeCracks(board, plan.tier, new SeededRng(`${seed}:cracks:${attempt}`), budget)) continue;
-    let scored = evaluate(board, plan.tier, budget, best, false, 45_000, opts.onProgress);
+    let scored = evaluate(board, plan.tier, budget, best, false, 80_000, opts.onProgress);
     for (let round = 0; round < 3 && scored && scored.decayFlat && budget.left > 0; round++) {
       if (!deepenCracks(board)) break;
-      scored = evaluate(board, plan.tier, budget, best, false, 45_000, opts.onProgress);
+      scored = evaluate(board, plan.tier, budget, best, false, 80_000, opts.onProgress);
     }
     if (!scored) continue;
     if (!best || scored.score > best.score) best = scored;
     if (scored.mutationImpacts.length && (!bestChecked || scored.score > bestChecked.score)) bestChecked = scored;
-    // A relevant but easy board is not an acceptable daily puzzle. Keep it
-    // available for climbing, but only publish it as verified quality when
-    // it actually meets the tier's difficulty floor.
-    if (scored.relevant && scored.hard && scored.inRange && scored.puzzle.par >= 4 && (!bestVerified || scored.score > bestVerified.score)) bestVerified = scored;
+    const withinMax = plan.tier.maxDifficulty === undefined || scored.difficulty <= plan.tier.maxDifficulty;
+    // Only accept candidates that satisfy relevance, Par range, and the tier difficulty window.
+    if (scored.relevant && scored.hard && withinMax && scored.inRange && scored.puzzle.par >= 4 && (!bestVerified || scored.score > bestVerified.score)) {
+      bestVerified = scored;
+    }
     if (scored.inRange) found.push(scored);
-    if (scored.relevant && scored.hard && scored.inRange) {
+    if (scored.relevant && scored.hard && withinMax && scored.inRange) {
       acceptedCount++;
       // Prefer the better of two good boards, but settle for one when the
       // search is getting expensive.
@@ -2113,8 +2264,11 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, 60, opts.onProgress);
       budget.left -= before - share.left;
       if (top.score > best.score) best = top;
-      if (top.relevant && top.hard && top.inRange && top.puzzle.par >= 4 && (!bestVerified || top.score > bestVerified.score)) bestVerified = top;
-      if (best.relevant && best.hard && best.inRange) break;
+      const withinMax = plan.tier.maxDifficulty === undefined || top.difficulty <= plan.tier.maxDifficulty;
+      if (top.relevant && top.hard && withinMax && top.inRange && top.puzzle.par >= 4 && (!bestVerified || top.score > bestVerified.score)) {
+        bestVerified = top;
+      }
+      if (bestVerified) break;
     }
   }
   const used = startBudget - budget.left;
@@ -2138,7 +2292,8 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   const fallbackBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
   const fallbackScored = evaluate(fb, plan.tier, fallbackBudget, null, false, 300_000, opts.onProgress);
   const fallbackStatesUsed = FALLBACK_VERIFICATION_BUDGET - fallbackBudget.left;
-  if (fallbackScored?.relevant && fallbackScored.hard && fallbackScored.inRange) {
+  const fbWithinMax = fallbackScored ? (plan.tier.maxDifficulty === undefined || fallbackScored.difficulty <= plan.tier.maxDifficulty) : false;
+  if (fallbackScored?.relevant && fallbackScored.hard && fbWithinMax && fallbackScored.inRange) {
     return {
       puzzle: fb,
       relevant: fallbackScored.relevant,
@@ -2171,33 +2326,89 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   // combination of globally active rules. Switch to the verified safety-net
   // family, which keeps the complete mutation set whenever it can solve it.
   opts.onProgress?.({ phase: 'solving' });
-  const safety = buildSafetyNetPuzzle(dateKey, plan, mutations, communityPick, seed);
+  let safety = buildSafetyNetPuzzle(dateKey, plan, mutations, communityPick, seed);
   opts.onProgress?.({ phase: 'verifying' });
-  const safetyBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
-  const safetyScored = evaluate(
+  let safetyBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
+  let safetyScored = evaluate(
     safety,
     plan.tier,
     safetyBudget,
     null,
-    true,
+    false,
     300_000,
     opts.onProgress
   );
+  let safetyStatesUsed = FALLBACK_VERIFICATION_BUDGET - safetyBudget.left;
+  const isQualityQualified = (scored: Scored | null): scored is Scored => {
+    if (!scored) return false;
+    const withinMax = plan.tier.maxDifficulty === undefined || scored.difficulty <= plan.tier.maxDifficulty;
+    return scored.relevant && scored.hard && withinMax && scored.inRange &&
+      scored.puzzle.par >= 4 && hasVerifiedSolution(scored.puzzle);
+  };
+
+  // Use the same final-rescue seed for both report and production generation.
+  // A safety-net board already carries a shortest verified route, so evaluate()
+  // reuses it rather than spending a smaller second solver budget.
+  if (!isQualityQualified(safetyScored)) {
+    const rescue = buildSafetyNetPuzzle(
+      dateKey,
+      plan,
+      safety.mutations,
+      safety.communityPick,
+      safety.seed + ':final-rescue'
+    );
+    const rescueBudget: Budget = { left: FALLBACK_VERIFICATION_BUDGET };
+    const rescueScored = evaluate(
+      rescue,
+      plan.tier,
+      rescueBudget,
+      null,
+      false,
+      300_000,
+      opts.onProgress
+    );
+    safetyStatesUsed += FALLBACK_VERIFICATION_BUDGET - rescueBudget.left;
+    if (isQualityQualified(rescueScored)) {
+      safety = rescue;
+      safetyBudget = rescueBudget;
+      safetyScored = rescueScored;
+    }
+  }
+
   const safetyPuzzle = safetyScored?.puzzle ?? safety;
+  const safetyWithinMax = safetyScored
+    ? (plan.tier.maxDifficulty === undefined || safetyScored.difficulty <= plan.tier.maxDifficulty)
+    : false;
+  const knownSafetyImpacts = new Map((safetyScored?.mutationImpacts ?? []).map((entry) => [entry.mutation, entry.impact]));
+  const safetyPath = parseActions(safety.solution ?? '') ?? [];
+  const safetyMutationImpacts = safety.mutations.map((mutation) => ({
+    mutation,
+    impact: knownSafetyImpacts.get(mutation) ?? checkMutationImpact(
+      safety,
+      mutation,
+      safety.par,
+      Math.min(ABLATION_MAX_STATES, 100_000),
+      safetyPath
+    )
+  }));
+  const safetyRelevant = safetyMutationImpacts.length === safety.mutations.length &&
+    safetyMutationImpacts.every((entry) => entry.impact.status === 'matters') &&
+    safetyWithinMax &&
+    (safetyScored?.inRange ?? false);
   return {
     puzzle: safetyPuzzle,
-    relevant: safetyScored?.relevant ?? false,
-    hard: safetyScored?.hard ?? false,
+    relevant: safetyRelevant,
+    hard: (safetyScored?.hard && safetyWithinMax) ?? false,
     difficulty: safetyScored?.difficulty ?? 0,
-    mutationImpacts: safetyScored?.mutationImpacts ?? [],
+    mutationImpacts: safetyMutationImpacts,
     fallback: true,
     attempts: attempt,
-    statesUsed: used + fallbackStatesUsed + FALLBACK_VERIFICATION_BUDGET - safetyBudget.left,
+    statesUsed: used + fallbackStatesUsed + safetyStatesUsed,
     diagnostics: {
       fallbackPar: safetyPuzzle.par,
       inRange: safetyScored?.inRange ?? false,
       mutations: [...safetyPuzzle.mutations],
-      mutationImpacts: safetyScored?.mutationImpacts ?? [],
+      mutationImpacts: safetyMutationImpacts,
       fallbackSolved: hasVerifiedSolution(safetyPuzzle),
       bestCandidate: bestChecked
         ? {

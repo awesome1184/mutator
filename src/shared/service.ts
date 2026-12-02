@@ -26,7 +26,7 @@ import { starsFor } from './scoring.ts';
 
 export type Kv = {
   get(key: string): Promise<string | undefined | null>;
-  set(key: string, value: string, opts?: { nx?: boolean }): Promise<unknown>;
+  set(key: string, value: string, opts?: { nx?: boolean; exMs?: number }): Promise<unknown>;
   del(key: string): Promise<unknown>;
   hGet(key: string, field: string): Promise<string | undefined | null>;
   hSet(key: string, values: Record<string, string>): Promise<unknown>;
@@ -65,7 +65,8 @@ const K = {
   user: (n: string) => `user:${n}`,
   streaks: 'streaks',
   days: 'days',
-  dayPost: 'day-post'
+  dayPost: 'day-post',
+  dayComment: 'day-comment'
 };
 
 /** Only drafts created by the current, verified generator may be served. */
@@ -265,15 +266,26 @@ export async function getBoard(env: Env, date: string, par: number, count = 10):
 }
 
 export async function getStreakBoard(env: Env, count = 10): Promise<StreakEntry[]> {
-  const rows = await env.kv.zRange(K.streaks, 0, count * 3, true);
   const today = todayKey(env.now());
   const out: StreakEntry[] = [];
-  for (const row of rows) {
-    if (out.length >= count) break;
-    const last = await env.kv.hGet(K.user(row.member), 'last');
-    if (!last || dayDiff(last, today) > 1) continue;
-    out.push({ rank: out.length + 1, name: row.member, streak: row.score, avatar: null });
+  const stale: string[] = [];
+  const page = Math.max(25, count * 3);
+  for (let start = 0; out.length < count; start += page) {
+    const rows = await env.kv.zRange(K.streaks, start, start + page - 1, true);
+    if (rows.length === 0) break;
+    const lasts = await Promise.all(rows.map((row) => env.kv.hGet(K.user(row.member), 'last')));
+    for (let i = 0; i < rows.length && out.length < count; i++) {
+      const row = rows[i]!;
+      const last = lasts[i];
+      if (!last || dayDiff(last, today) > 1) {
+        stale.push(row.member);
+        continue;
+      }
+      out.push({ rank: out.length + 1, name: row.member, streak: row.score, avatar: null });
+    }
+    if (rows.length < page) break;
   }
+  if (stale.length > 0) await Promise.all(stale.map((member) => env.kv.zRem(K.streaks, member)));
   return withAvatars(env, out);
 }
 
@@ -480,27 +492,38 @@ export async function postFor(kv: Kv, date: string): Promise<string | null> {
   return (await kv.hGet(K.dayPost, date)) ?? null;
 }
 
+export async function recordStickyComment(kv: Kv, date: string, commentId: string): Promise<void> {
+  await kv.hSet(K.dayComment, { [date]: commentId });
+}
+
+export async function stickyCommentFor(kv: Kv, date: string): Promise<string | null> {
+  return (await kv.hGet(K.dayComment, date)) ?? null;
+}
+
 export async function getArchive(env: Env, count = 21): Promise<ArchiveEntry[]> {
   const today = todayKey(env.now());
   const posts = await env.kv.hGetAll(K.dayPost);
-  const out: ArchiveEntry[] = [];
-  for (let k = 0; k < count; k++) {
-    const date = addDays(today, -k);
-    const p = await readFrozenPuzzle(env.kv, date);
-    if (!p) continue;
-    const [solvers, mine] = await Promise.all([
-      env.kv.hGet(K.stats(date), 'solvers'),
-      env.user.name ? env.kv.hGet(K.results(date), env.user.name) : Promise.resolve(null)
-    ]);
-    out.push({
-      date,
-      number: p.number,
-      mutations: p.mutations,
-      postId: posts[date] ?? null,
-      solvers: Number(solvers ?? 0),
-      myStars: mine ? (JSON.parse(mine) as Result).stars : null
-    });
-  }
+  const dates = Array.from({ length: count }, (_, k) => addDays(today, -k));
+  const puzzles = await Promise.all(dates.map((date) => readFrozenPuzzle(env.kv, date)));
+  const entries: (ArchiveEntry | null)[] = await Promise.all(
+    dates.map(async (date, idx): Promise<ArchiveEntry | null> => {
+      const p = puzzles[idx];
+      if (!p) return null;
+      const [solvers, mine] = await Promise.all([
+        env.kv.hGet(K.stats(date), 'solvers'),
+        env.user.name ? env.kv.hGet(K.results(date), env.user.name) : Promise.resolve(null)
+      ]);
+      return {
+        date,
+        number: p.number,
+        mutations: p.mutations,
+        postId: posts[date] ?? null,
+        solvers: Number(solvers ?? 0),
+        myStars: mine ? (JSON.parse(mine) as Result).stars : null
+      };
+    })
+  );
+  const out = entries.filter((e): e is ArchiveEntry => e !== null);
   return out;
 }
 

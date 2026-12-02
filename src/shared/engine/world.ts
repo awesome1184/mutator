@@ -247,7 +247,7 @@ export function compileWorld(puzzle: Puzzle): World {
   if (on('DECAY')) {
     for (const t of puzzle.cracked ?? []) {
       const i = toIdx(t);
-      if (!base.special[i] && !cellTiles[i] && i !== toIdx(puzzle.start) && !isHatch[i]) fragile[i] = 1;
+      if (!base.special[i] && !cellTiles[i] && !isHatch[i]) fragile[i] = 1;
     }
   }
 
