@@ -11,7 +11,7 @@ import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
-import { difficultyOf, difficultyScore, naiveBest, naivePath } from './difficulty.ts';
+import { difficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve, type SolveResult } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
@@ -1703,6 +1703,35 @@ function addSafetyMaze(
   markMany(puzzle.oneWays);
   markMany(puzzle.vents);
   markMany(puzzle.phaseTiles);
+  const opposite: Record<Dir, Dir> = { U: 'D', R: 'L', D: 'U', L: 'R' };
+  // A one-way gate needs both its permitted approach and its exit kept open.
+  for (const gate of puzzle.oneWays) {
+    const at = toIdx(gate);
+    for (const dir of [opposite[gate.dir], gate.dir]) {
+      const lane = neighbour(at, dir);
+      if (lane >= 0) reserved[lane] = 1;
+    }
+  }
+  // Ice needs at least one tile to slide onto; otherwise the safety maze can
+  // turn every slick patch into decorative floor.
+  for (const tile of puzzle.ice) {
+    const at = toIdx(tile);
+    for (const dir of DIR_LIST) {
+      const landing = neighbour(at, dir);
+      if (landing >= 0) reserved[landing] = 1;
+    }
+  }
+  // Springs jump two tiles in the travel direction. Preserve their approach
+  // and landing cells in every direction so the maze cannot disable them.
+  for (const spring of puzzle.springs ?? []) {
+    const at = toIdx(spring);
+    for (const dir of DIR_LIST) {
+      const entry = neighbour(at, dir);
+      const landing = entry >= 0 ? neighbour(entry, dir) : -1;
+      if (entry >= 0) reserved[entry] = 1;
+      if (landing >= 0) reserved[landing] = 1;
+    }
+  }
   mark(puzzle.pursuerStart);
   markMany(puzzle.crates);
   markMany(puzzle.springs);
@@ -1807,6 +1836,7 @@ export function buildSafetyNetPuzzle(
   const pocketCount = plan.tier.id === 'anomaly' ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
   const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
   let best: { puzzle: Puzzle; score: number } | null = null;
+  let bestAnomaly: { puzzle: Puzzle; score: number } | null = null;
 
   for (const active of sets) {
     const selectedMutations = keptPick
@@ -1877,6 +1907,9 @@ export function buildSafetyNetPuzzle(
         Math.min(candidate.par, hi) +
         candidate.mutations.length;
       if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
+      if (plan.tier.id === 'anomaly' && hard && inRange && (!bestAnomaly || score > bestAnomaly.score)) {
+        bestAnomaly = { puzzle: candidate, score };
+      }
       if (relevant && hard && withinMax(difficulty) && inRange) return candidate;
     }
 
@@ -1938,23 +1971,33 @@ export function buildSafetyNetPuzzle(
           randomWalls * 100 +
           Math.min(randomBest.puzzle.par, 22) +
           randomBest.puzzle.mutations.length;
+        if (
+          plan.tier.id === 'anomaly' &&
+          randomBest.hard &&
+          randomBest.inRange &&
+          withinMax(randomBest.difficulty) &&
+          (!bestAnomaly || randomScore > bestAnomaly.score)
+        ) bestAnomaly = { puzzle: randomBest.puzzle, score: randomScore };
         if (!best || randomScore > best.score) best = { puzzle: randomBest.puzzle, score: randomScore };
       }
     }
   }
 
-  if (best) {
-    if (plan.tier.id !== 'anomaly') return best.puzzle;
-    const [lo, hi] = parRange(plan.tier, best.puzzle.mutations);
-    const bestWorld = compileWorld(best.puzzle);
-    const bestDifficulty = difficultyOf(bestWorld, initialState(bestWorld), best.puzzle.par);
+  if (plan.tier.id === 'anomaly' && bestAnomaly) {
+    const [lo, hi] = parRange(plan.tier, bestAnomaly.puzzle.mutations);
+    const world = compileWorld(bestAnomaly.puzzle);
+    const difficulty = difficultyScore(
+      naiveBest(world, initialState(world), hi + 14).each,
+      bestAnomaly.puzzle.par
+    );
     if (
-      hasVerifiedSolution(best.puzzle) &&
-      bestDifficulty >= plan.tier.difficulty &&
-      best.puzzle.par >= lo &&
-      best.puzzle.par <= hi
-    ) return best.puzzle;
+      hasVerifiedSolution(bestAnomaly.puzzle) &&
+      difficulty >= plan.tier.difficulty &&
+      bestAnomaly.puzzle.par >= lo &&
+      bestAnomaly.puzzle.par <= hi
+    ) return bestAnomaly.puzzle;
   }
+  if (best && plan.tier.id !== 'anomaly') return best.puzzle;
   throw new Error('Safety-net invariant failed for ' + dateKey + ' (' + (keptPick ?? 'no community pick') + ')');
 }
 
