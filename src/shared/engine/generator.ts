@@ -1662,6 +1662,8 @@ function addSafetyMaze(
   const rng = new SeededRng(seed + ':safety-maze:' + variant);
   const grid = puzzle.grid.map((row) => row.split(''));
   const reserved = new Uint8Array(CELLS);
+  const neighbour = (at: number, dir: Dir): number =>
+    puzzle.mutations.includes('WRAPAROUND') ? wrapIdx(at, dir) : stepIdx(at, dir);
   const mark = (coord: Coord | null | undefined): void => {
     if (!coord) return;
     reserved[toIdx(coord)] = 1;
@@ -1689,12 +1691,12 @@ function addSafetyMaze(
   // Reserve effect destinations as well as the fixtures themselves. Otherwise
   // the maze can wall off a vent's push or every possible reflector exit.
   for (const vent of puzzle.vents) {
-    const landing = stepIdx(toIdx(vent), vent.dir);
+    const landing = neighbour(toIdx(vent), vent.dir);
     if (landing >= 0) reserved[landing] = 1;
   }
   for (const reflector of puzzle.reflectors) {
     for (const dir of DIR_LIST) {
-      const landing = stepIdx(toIdx(reflector), dir);
+      const landing = neighbour(toIdx(reflector), dir);
       if (landing >= 0) reserved[landing] = 1;
     }
   }
@@ -1728,7 +1730,7 @@ function addSafetyMaze(
   const targets = rng.shuffle(pocketTargets);
   for (const target of targets) {
     const targetAt = toIdx(target);
-    const neighbours = DIR_LIST.map((dir) => puzzle.mutations.includes('WRAPAROUND') ? wrapIdx(targetAt, dir) : stepIdx(targetAt, dir)).filter((i) => i >= 0);
+    const neighbours = DIR_LIST.map((dir) => neighbour(targetAt, dir)).filter((i) => i >= 0);
     if (neighbours.length < 3) continue;
     if (neighbours.some((i) => reserved[i] || grid[rowOf(i)]?.[colOf(i)] !== '.')) continue;
     let entrance = rng.pick(neighbours);
@@ -1736,8 +1738,8 @@ function addSafetyMaze(
       // Choose the approach with a wall immediately behind the courier.
       // That wall absorbs the cell's repulsion and makes the + cell collectable.
       for (const dir of DIRS) {
-        const candidate = stepIdx(toIdx(target), dir);
-        const backstop = candidate >= 0 ? stepIdx(candidate, dir) : -1;
+        const candidate = neighbour(toIdx(target), dir);
+        const backstop = candidate >= 0 ? neighbour(candidate, dir) : -1;
         if (
           candidate >= 0 &&
           neighbours.includes(candidate) &&
@@ -1839,8 +1841,11 @@ export function buildSafetyNetPuzzle(
       if (!hasVerifiedSolution(candidate)) continue;
 
       const world = compileWorld(candidate);
-      const difficulty = difficultyOf(world, initialState(world), candidate.par);
       const [lo, hi] = parRange(plan.tier, candidate.mutations);
+      const difficulty = difficultyScore(
+        naiveBest(world, initialState(world), hi + 14).each,
+        candidate.par
+      );
       const inRange = candidate.par >= lo && candidate.par <= hi;
       const hard = difficulty >= plan.tier.difficulty;
       let relevant = false;
