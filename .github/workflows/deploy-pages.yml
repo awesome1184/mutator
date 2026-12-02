@@ -1,7 +1,6 @@
 name: Deploy verified MUTATOR build to GitHub Pages
 
 on:
-  # Keep a manual run available in the GitHub Actions UI.
   workflow_dispatch:
     inputs:
       source_branch:
@@ -12,11 +11,13 @@ on:
         options:
           - devvit-game-of-the-day
 
-  # A commit to this dedicated branch lets the connected GitHub workflow
-  # trigger a deploy without deploying on ordinary game-branch pushes.
+  # Only a dedicated marker-file commit on the default branch triggers a
+  # deployment. Ordinary pushes to main and the game branch do not.
   push:
     branches:
-      - pages-deploy-trigger
+      - main
+    paths:
+      - .github/pages-deploy-trigger
 
 permissions:
   contents: read
