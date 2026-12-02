@@ -494,7 +494,17 @@ export function puzzleDifficultyScore(
   each: readonly (number | null)[],
   par: number
 ): number {
-  return difficultyScore(each, par) + w.puzzle.mutations.length * 3.5;
+  const mutations = w.puzzle.mutations;
+  // Interacting rules add a meaningful tracking burden even when the route is
+  // geometrically obvious. Preserve zero-load single-rule tutorials, except
+  // Ventilation, whose timing mechanic is the intended Warm-up challenge.
+  const ruleLoad =
+    mutations.length >= 2
+      ? mutations.length * 3.5
+      : mutations[0] === 'VENTILATION'
+        ? 3.5
+        : 0;
+  return difficultyScore(each, par) + ruleLoad;
 }
 
 /** The difficulty score of a board whose par is known. */
