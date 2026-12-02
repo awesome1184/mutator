@@ -1477,6 +1477,59 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
     p.flood = { edge: skittishMagnetic ? 'L' : 'R' };
     if (!skittishMagnetic) p.exit = { r: 3, c: 4 };
   }
+
+  // A one-way gate blocks the short central crossing. The ice patch accelerates
+  // the only useful upper detour without making it as short as the blocked route.
+  if (mutations.length === 2 && has('CRYO_SLICK') && has('ONE_WAY_GATES')) {
+    p.grid = [
+      '#######',
+      '#####.#',
+      '.......',
+      '.......',
+      '.......',
+      '#####.#',
+      '#######'
+    ];
+    p.start = { r: 3, c: 0 };
+    p.cells = [
+      { r: 1, c: 5 },
+      { r: 5, c: 5 }
+    ];
+    p.exit = { r: 3, c: 6 };
+    p.oneWays = [{ r: 3, c: 3, dir: 'L' }];
+    p.ice = [{ r: 2, c: 2 }];
+  }
+
+  // The spring skips the centre wall on the start-to-exit lane. Wraparound
+  // separately joins the top and bottom objectives, so both rules alter Par.
+  if (mutations.length === 2 && has('WRAPAROUND') && has('SPRINGS')) {
+    p.grid = ['.......', '.#...#.', '.......', '...#...', '.......', '.#...#.', '.......'];
+    p.start = { r: 3, c: 1 };
+    p.cells = [
+      { r: 0, c: 3 },
+      { r: 6, c: 3 }
+    ];
+    p.exit = { r: 3, c: 5 };
+    p.springs = [{ r: 3, c: 2 }];
+  }
+
+  // The Anomaly pick combines a reflector turn, a mud stop on the second
+  // reflector, and wraparound access between opposite-edge objectives.
+  if (mutations.length === 3 && has('REFLECTORS') && has('MUD') && has('WRAPAROUND')) {
+    p.grid = ['.......', '.#...#.', '.......', '...#...', '.......', '.#...#.', '.......'];
+    p.start = { r: 3, c: 1 };
+    p.cells = [
+      { r: 0, c: 3 },
+      { r: 6, c: 3 }
+    ];
+    p.exit = { r: 3, c: 5 };
+    p.reflectors = [
+      { r: 3, c: 2, rot: 1 },
+      { r: 4, c: 2, rot: 1 }
+    ];
+    p.mud = [{ r: 4, c: 2 }];
+  }
+
   return p;
 }
 
@@ -1831,7 +1884,7 @@ export function buildSafetyNetPuzzle(
   const sets: MutationId[][] = [completeMutations];
 
   const wallTargets = plan.tier.id === 'anomaly'
-    ? ([26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
+    ? ([34, 32, 30, 28, 26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
     : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
   const pocketCount = plan.tier.id === 'anomaly' ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
   const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
@@ -1907,8 +1960,15 @@ export function buildSafetyNetPuzzle(
         Math.min(candidate.par, hi) +
         candidate.mutations.length;
       if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
-      if (plan.tier.id === 'anomaly' && hard && inRange && (!bestAnomaly || score > bestAnomaly.score)) {
-        bestAnomaly = { puzzle: candidate, score };
+      if (plan.tier.id === 'anomaly' && hard && inRange) {
+        const directDifficulty = difficultyScore(
+          naiveBest(world, initialState(world), candidate.par + 14).each,
+          candidate.par
+        );
+        if (
+          directDifficulty >= plan.tier.difficulty &&
+          (!bestAnomaly || score > bestAnomaly.score)
+        ) bestAnomaly = { puzzle: candidate, score };
       }
       if (relevant && hard && withinMax(difficulty) && inRange) return candidate;
     }
@@ -1975,9 +2035,18 @@ export function buildSafetyNetPuzzle(
           plan.tier.id === 'anomaly' &&
           randomBest.hard &&
           randomBest.inRange &&
-          withinMax(randomBest.difficulty) &&
-          (!bestAnomaly || randomScore > bestAnomaly.score)
-        ) bestAnomaly = { puzzle: randomBest.puzzle, score: randomScore };
+          withinMax(randomBest.difficulty)
+        ) {
+          const randomWorld = compileWorld(randomBest.puzzle);
+          const directDifficulty = difficultyScore(
+            naiveBest(randomWorld, initialState(randomWorld), randomBest.puzzle.par + 14).each,
+            randomBest.puzzle.par
+          );
+          if (
+            directDifficulty >= plan.tier.difficulty &&
+            (!bestAnomaly || randomScore > bestAnomaly.score)
+          ) bestAnomaly = { puzzle: randomBest.puzzle, score: randomScore };
+        }
         if (!best || randomScore > best.score) best = { puzzle: randomBest.puzzle, score: randomScore };
       }
     }
@@ -1998,7 +2067,30 @@ export function buildSafetyNetPuzzle(
     ) return bestAnomaly.puzzle;
   }
   if (best && plan.tier.id !== 'anomaly') return best.puzzle;
-  throw new Error('Safety-net invariant failed for ' + dateKey + ' (' + (keptPick ?? 'no community pick') + ')');
+  const explain = (candidate: Puzzle | null): null | {
+    par: number;
+    inRange: boolean;
+    tierDifficulty: number;
+    directDifficulty: number;
+    mutations: MutationId[];
+    grid: string[];
+  } => {
+    if (!candidate) return null;
+    const [lo, hi] = parRange(plan.tier, candidate.mutations);
+    const world = compileWorld(candidate);
+    return {
+      par: candidate.par,
+      inRange: candidate.par >= lo && candidate.par <= hi,
+      tierDifficulty: difficultyScore(naiveBest(world, initialState(world), hi + 14).each, candidate.par),
+      directDifficulty: difficultyScore(naiveBest(world, initialState(world), candidate.par + 14).each, candidate.par),
+      mutations: [...candidate.mutations],
+      grid: [...candidate.grid]
+    };
+  };
+  throw new Error(
+    'Safety-net invariant failed for ' + dateKey + ' (' + (keptPick ?? 'no community pick') + '): ' +
+    JSON.stringify({ best: explain(best?.puzzle ?? null), bestAnomaly: explain(bestAnomaly?.puzzle ?? null) })
+  );
 }
 
 /**
@@ -2064,7 +2156,17 @@ export function generatePuzzle(dateKey: string, opts: GenerateOptions = {}): Puz
     report.diagnostics?.inRange !== false
   ) return report.puzzle;
   throw new Error(
-    'No quality-qualified puzzle for ' + dateKey + ' (' + report.puzzle.mutations.join('+') + ')'
+    'No quality-qualified puzzle for ' + dateKey + ' (' + report.puzzle.mutations.join('+') + '): ' +
+    JSON.stringify({
+      par: report.puzzle.par,
+      verified: hasVerifiedSolution(report.puzzle),
+      relevant: report.relevant,
+      hard: report.hard,
+      difficulty: report.difficulty,
+      inRange: report.diagnostics?.inRange ?? null,
+      mutationImpacts: report.mutationImpacts,
+      diagnostics: report.diagnostics
+    })
   );
 }
 
