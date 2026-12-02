@@ -1,0 +1,163 @@
+import './styles.css';
+import '@fontsource-variable/archivo/standard.css';
+import '@fontsource-variable/archivo/standard-italic.css';
+
+import { StrictMode, useEffect, useState, type MouseEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import { context, requestExpandedMode } from '@devvit/web/client';
+import { padNumber, prettyDate } from '../shared/engine/date.ts';
+import { MUTATIONS } from '../shared/engine/mutations.ts';
+import { TIERS } from '../shared/engine/schedule.ts';
+
+import { getApi, type SplashResponse } from './lib/api.ts';
+import { Difficulty } from './game/Difficulty.tsx';
+import { MutationInteraction, Tape } from './game/Tape.tsx';
+import { Stars } from './game/Panels.tsx';
+import { Wordmark } from './game/Wordmark.tsx';
+
+function requestedDate(): string | undefined {
+  const fromPost = context?.postData?.date;
+  if (typeof fromPost === 'string') return fromPost;
+  return new URLSearchParams(window.location.search).get('date') ?? undefined;
+}
+
+/**
+ * A small, deliberately unmodified board that teaches the game's core loop:
+ * collect both energy cells, then reach the exit. The route is illustrative,
+ * deterministic, and independent of today's mutation pair.
+ */
+function DemoPlate() {
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  const route = 'M50 250 L150 250 L250 250 L250 150 L250 50 L350 50 L450 50 L450 150 L450 250 L450 350 L450 450';
+  return (
+    <div className="demo-preview">
+      <svg className="demo-plate" viewBox="0 0 500 500" role="img" aria-label="A small board where the Courier collects two energy cells and reaches the exit.">
+        <path d="M18 18H448L482 52V482H18Z" className="demo-frame" />
+        {Array.from({ length: 25 }, (_, i) => {
+          const x = 50 + (i % 5) * 100;
+          const y = 50 + Math.floor(i / 5) * 100;
+          return <circle key={i} cx={x} cy={y} r="35" className="demo-well" />;
+        })}
+        <path d={route} className="demo-route" />
+        <text x="50" y="310" textAnchor="middle" className="demo-label">START</text>
+
+        <g className="demo-cell">
+          <rect x="230" y="226" width="40" height="48" rx="7" />
+          <path d="M254 233L241 253h9l-4 14 17-22h-10z" />
+          {!reducedMotion && (
+            <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.18;0.22;0.96;1" dur="8.4s" repeatCount="indefinite" />
+          )}
+        </g>
+        <g className="demo-cell">
+          <rect x="430" y="26" width="40" height="48" rx="7" />
+          <path d="M454 33L441 53h9l-4 14 17-22h-10z" />
+          {!reducedMotion && (
+            <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.58;0.62;0.96;1" dur="8.4s" repeatCount="indefinite" />
+          )}
+        </g>
+
+        <g className="demo-exit">
+          <rect x="423" y="423" width="54" height="54" rx="7" />
+          <path d="M438 465V444a12 12 0 0124 0v21" />
+          <circle cx="456" cy="454" r="2.5" />
+        </g>
+        <text x="450" y="495" textAnchor="middle" className="demo-label">EXIT</text>
+
+        <g className="demo-courier" transform={reducedMotion ? 'translate(50 250)' : undefined}>
+          <circle r="31" className="demo-courier-ring" />
+          <circle r="24" className="demo-courier-core" />
+          <path d="M-7 0L0 -10L7 0" className="demo-courier-mark" />
+          {!reducedMotion && (
+            <animateMotion
+              dur="8.4s"
+              repeatCount="indefinite"
+              calcMode="linear"
+              path={route}
+            />
+          )}
+        </g>
+      </svg>
+      <p className="demo-caption">THE BASIC LOOP · NO MUTATIONS</p>
+    </div>
+  );
+}
+
+function Splash() {
+  const [data, setData] = useState<SplashResponse | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    void getApi()
+      .then((api) => api.splash(requestedDate()))
+      .then(setData)
+      .catch(() => setError(true));
+  }, []);
+
+  const open = (e: MouseEvent<HTMLButtonElement>): void => {
+    requestExpandedMode(e.nativeEvent, 'game', { title: 'MUTATOR' });
+  };
+
+  const p = data?.puzzle;
+  const tier = p ? TIERS[p.weekday] : undefined;
+  const pctPar = data && data.solvers > 0 ? Math.round((data.parCount / data.solvers) * 100) : null;
+  return (
+    <main className="splash">
+      <header className="sp-head">
+        {p ? <Wordmark weekday={p.weekday} ink={MUTATIONS[p.mutations[0] ?? 'GRAVITY'].ink} /> : <h1 className="wordmark">MUTATOR</h1>}
+        {p && (
+          <p className="issue">
+            <span className="issue-no">#{padNumber(p.number)}</span>
+            <span className="issue-date">{prettyDate(p.dateKey)}</span>
+            {tier && <Difficulty tier={tier.id} label={tier.label} />}
+          </p>
+        )}
+      </header>
+
+      {p ? (
+        <div className="sp-body">
+          <DemoPlate />
+          <div className="sp-copy">
+            <div className="sp-intro">
+              <p className="sp-kicker">THE DAILY GRID PUZZLE</p>
+              <p className="sp-headline">Two cells. One exit.</p>
+            </div>
+            <div className="tapes">
+              {p.mutations.map((m, k) => (
+                <Tape key={m} id={m} index={k} voted={p.communityPick === m} />
+              ))}
+            </div>
+            <MutationInteraction mutations={p.mutations} compact />
+            <p className="sp-stats">
+              Par {p.par}. {data?.solvers ? `${data.solvers} solved so far` : 'Nobody has solved it yet'}
+              {pctPar !== null ? `, ${pctPar}% of them on par.` : '.'}
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="sp-body sp-wait">{error ? <p>Couldn’t load today’s plate. Tap play to try again.</p> : <p>Loading today’s plate…</p>}</div>
+      )}
+
+      <footer className="sp-foot">
+        {data?.stars ? (
+          <span className="sp-me">
+            <Stars n={data.stars} size={14} /> solved
+            {data.streak > 1 ? `, ${data.streak} days running` : ''}
+          </span>
+        ) : data && data.streak > 0 ? (
+          <span className="sp-me">{data.streak}-day streak. Keep it going.</span>
+        ) : (
+          <span className="sp-me">A new plate every day at 00:00 UTC.</span>
+        )}
+        <button type="button" className="pad play" onClick={open}>
+          {data?.stars ? 'See results' : data?.date && data.date !== data.today ? 'Play this day' : 'Play'}
+        </button>
+      </footer>
+    </main>
+  );
+}
+
+createRoot(document.getElementById('root') as HTMLElement).render(
+  <StrictMode>
+    <Splash />
+  </StrictMode>
+);
