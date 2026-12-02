@@ -1793,7 +1793,7 @@ export function buildSafetyNetPuzzle(
   const sets: MutationId[][] = [completeMutations];
 
   const wallTargets = plan.tier.id === 'anomaly'
-    ? ([26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const
+    ? ([26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
     : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
   const pocketCount = plan.tier.id === 'anomaly' ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
   const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
