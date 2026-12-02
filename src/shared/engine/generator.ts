@@ -5,7 +5,7 @@
 // candidate boards are scored for range, difficulty, and mutation relevance.
 // A deterministic playability fallback protects publication when quality search fails.
 
-import { CELLS, DIRS, N, chebyshev, colOf, idx, manhattan, parseActions, ringOf, rowOf, stepIdx, toCoord, toIdx } from './grid.ts';
+import { CELLS, DIRS, N, chebyshev, colOf, idx, manhattan, parseActions, ringOf, rowOf, stepIdx, toCoord, toIdx, wrapIdx } from './grid.ts';
 import { addDays, todayKey, weekdayOf } from './date.ts';
 import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
@@ -395,8 +395,9 @@ export function buildBoard(
   // Wall in a target (the exit or a cell) except for one entrance, and return
   // the entrance, or -1 if the target's surroundings are already in use.
   const pocket = (target: number): number => {
-    if (has('WRAPAROUND') || target < 0) return -1;
-    const open = DIR_LIST.map((d) => stepIdx(target, d)).filter((j) => j >= 0 && !b.wall[j]);
+    if (target < 0) return -1;
+    const neighbour = (d: Dir): number => has('WRAPAROUND') ? wrapIdx(target, d) : stepIdx(target, d);
+    const open = DIR_LIST.map(neighbour).filter((j) => j >= 0 && !b.wall[j]);
     if (open.length < 2 || open.some((j) => b.occ[j] || b.ring[j] || b.gaps.includes(j))) return -1;
     const entrance = rng.pick(open);
     for (const j of open) if (j !== entrance) setWall(j);
@@ -426,7 +427,7 @@ export function buildBoard(
   // and back through a single entrance instead of making the board look busy.
   const wantsObjectiveDetour = tier.id === 'warmup' || rng.next() < pocketOdds;
 
-  if (wantsObjectiveDetour && !has('PAINT') && !has('KEYS') && !has('WRAPAROUND')) {
+  if (wantsObjectiveDetour && !has('PAINT') && !has('KEYS')) {
     const targets = rng.shuffle([...new Set([pocketTarget(), exit, cellA, cellB])]);
     let pocketed = false;
     for (const target of targets) {
@@ -1719,7 +1720,8 @@ function addSafetyMaze(
     : [...puzzle.cells, puzzle.exit];
   const targets = rng.shuffle(pocketTargets);
   for (const target of targets) {
-    const neighbours = DIR_LIST.map((dir) => stepIdx(toIdx(target), dir)).filter((i) => i >= 0);
+    const targetAt = toIdx(target);
+    const neighbours = DIR_LIST.map((dir) => puzzle.mutations.includes('WRAPAROUND') ? wrapIdx(targetAt, dir) : stepIdx(targetAt, dir)).filter((i) => i >= 0);
     if (neighbours.length < 3) continue;
     if (neighbours.some((i) => reserved[i] || grid[rowOf(i)]?.[colOf(i)] !== '.')) continue;
     let entrance = rng.pick(neighbours);
@@ -1791,7 +1793,7 @@ export function buildSafetyNetPuzzle(
   const sets: MutationId[][] = [completeMutations];
 
   const wallTargets = plan.tier.id === 'anomaly'
-    ? ([22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
+    ? ([26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const
     : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
   const pocketCount = plan.tier.id === 'anomaly' ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
   const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
@@ -1929,7 +1931,7 @@ export function buildSafetyNetPuzzle(
     }
   }
 
-  if (best) return best.puzzle;
+  if (best && plan.tier.id !== 'anomaly') return best.puzzle;
   throw new Error('Safety-net invariant failed for ' + dateKey + ' (' + (keptPick ?? 'no community pick') + ')');
 }
 
@@ -2176,18 +2178,34 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     plan.tier,
     safetyBudget,
     null,
-    true,
+    false,
     300_000,
     opts.onProgress
   );
   const safetyPuzzle = safetyScored?.puzzle ?? safety;
   const safetyWithinMax = safetyScored ? (plan.tier.maxDifficulty === undefined || safetyScored.difficulty <= plan.tier.maxDifficulty) : false;
+  const knownSafetyImpacts = new Map((safetyScored?.mutationImpacts ?? []).map((entry) => [entry.mutation, entry.impact]));
+  const safetyPath = parseActions(safety.solution ?? '') ?? [];
+  const safetyMutationImpacts = safety.mutations.map((mutation) => ({
+    mutation,
+    impact: knownSafetyImpacts.get(mutation) ?? checkMutationImpact(
+      safety,
+      mutation,
+      safety.par,
+      Math.min(ABLATION_MAX_STATES, 100_000),
+      safetyPath
+    )
+  }));
+  const safetyRelevant = safetyMutationImpacts.length === safety.mutations.length &&
+    safetyMutationImpacts.every((entry) => entry.impact.status === 'matters') &&
+    safetyWithinMax &&
+    (safetyScored?.inRange ?? false);
   return {
     puzzle: safetyPuzzle,
-    relevant: (safetyScored?.relevant && safetyWithinMax) ?? false,
+    relevant: safetyRelevant,
     hard: (safetyScored?.hard && safetyWithinMax) ?? false,
     difficulty: safetyScored?.difficulty ?? 0,
-    mutationImpacts: safetyScored?.mutationImpacts ?? [],
+    mutationImpacts: safetyMutationImpacts,
     fallback: true,
     attempts: attempt,
     statesUsed: used + fallbackStatesUsed + FALLBACK_VERIFICATION_BUDGET - safetyBudget.left,
@@ -2195,7 +2213,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
       fallbackPar: safetyPuzzle.par,
       inRange: safetyScored?.inRange ?? false,
       mutations: [...safetyPuzzle.mutations],
-      mutationImpacts: safetyScored?.mutationImpacts ?? [],
+      mutationImpacts: safetyMutationImpacts,
       fallbackSolved: hasVerifiedSolution(safetyPuzzle),
       bestCandidate: bestChecked
         ? {
