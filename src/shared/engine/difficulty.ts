@@ -483,7 +483,21 @@ export function difficultyScore(each: readonly (number | null)[], par: number): 
   return greedy + 2 * over(each[3], 4) + 3 * over(each[4], 4);
 }
 
+/**
+ * Board difficulty includes both planning mistakes and the cognitive load of
+ * tracking active rules. The reference players are strong shortest-path
+ * planners; without this small rule-load term, a puzzle with several relevant
+ * mutations can score zero whenever its forced route is obvious.
+ */
+export function puzzleDifficultyScore(
+  w: World,
+  each: readonly (number | null)[],
+  par: number
+): number {
+  return difficultyScore(each, par) + w.puzzle.mutations.length * 3.5;
+}
+
 /** The difficulty score of a board whose par is known. */
 export function difficultyOf(w: World, start: GameState, par: number): number {
-  return difficultyScore(naiveBest(w, start, par + 14).each, par);
+  return puzzleDifficultyScore(w, naiveBest(w, start, par + 14).each, par);
 }

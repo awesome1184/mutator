@@ -11,7 +11,7 @@ import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
-import { difficultyScore, naiveBest, naivePath } from './difficulty.ts';
+import { puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve, type SolveResult } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
@@ -1018,7 +1018,7 @@ function evaluate(
   p.solution = res.path.join('');
   const inRange = res.par >= lo && res.par <= hi;
   const par = res.par;
-  const difficulty = difficultyScore(naive.each, par);
+  const difficulty = puzzleDifficultyScore(w, naive.each, par);
   const hard = difficulty >= tier.difficulty;
   const withinMax = tier.maxDifficulty === undefined || difficulty <= tier.maxDifficulty;
   const slack = naive.each.reduce<number>((sum, n) => sum + (n === null ? 15 : Math.min(15, n - par)), 0);
@@ -1925,7 +1925,8 @@ export function buildSafetyNetPuzzle(
 
       const world = compileWorld(candidate);
       const [lo, hi] = parRange(plan.tier, candidate.mutations);
-      const difficulty = difficultyScore(
+      const difficulty = puzzleDifficultyScore(
+        world,
         naiveBest(world, initialState(world), hi + 14).each,
         candidate.par
       );
@@ -1961,7 +1962,8 @@ export function buildSafetyNetPuzzle(
         candidate.mutations.length;
       if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
       if (plan.tier.id === 'anomaly' && hard && inRange) {
-        const directDifficulty = difficultyScore(
+        const directDifficulty = puzzleDifficultyScore(
+          world,
           naiveBest(world, initialState(world), candidate.par + 14).each,
           candidate.par
         );
@@ -2038,7 +2040,8 @@ export function buildSafetyNetPuzzle(
           withinMax(randomBest.difficulty)
         ) {
           const randomWorld = compileWorld(randomBest.puzzle);
-          const directDifficulty = difficultyScore(
+          const directDifficulty = puzzleDifficultyScore(
+            randomWorld,
             naiveBest(randomWorld, initialState(randomWorld), randomBest.puzzle.par + 14).each,
             randomBest.puzzle.par
           );
@@ -2055,7 +2058,8 @@ export function buildSafetyNetPuzzle(
   if (plan.tier.id === 'anomaly' && bestAnomaly) {
     const [lo, hi] = parRange(plan.tier, bestAnomaly.puzzle.mutations);
     const world = compileWorld(bestAnomaly.puzzle);
-    const difficulty = difficultyScore(
+    const difficulty = puzzleDifficultyScore(
+      world,
       naiveBest(world, initialState(world), hi + 14).each,
       bestAnomaly.puzzle.par
     );
@@ -2081,8 +2085,8 @@ export function buildSafetyNetPuzzle(
     return {
       par: candidate.par,
       inRange: candidate.par >= lo && candidate.par <= hi,
-      tierDifficulty: difficultyScore(naiveBest(world, initialState(world), hi + 14).each, candidate.par),
-      directDifficulty: difficultyScore(naiveBest(world, initialState(world), candidate.par + 14).each, candidate.par),
+      tierDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), hi + 14).each, candidate.par),
+      directDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), candidate.par + 14).each, candidate.par),
       mutations: [...candidate.mutations],
       grid: [...candidate.grid]
     };
