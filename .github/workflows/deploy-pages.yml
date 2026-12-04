@@ -11,6 +11,7 @@ on:
         options:
           - main
           - devvit-game-of-the-day
+          - release/improvements-2026-12-04
 
   # Only a dedicated marker-file commit on the default branch triggers a
   # deployment. Ordinary pushes to main and the game branch do not.
