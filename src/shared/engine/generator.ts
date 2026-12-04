@@ -17,7 +17,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 11;
+export const GENERATOR_VERSION = 12;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
@@ -1954,10 +1954,12 @@ export function buildSafetyNetPuzzle(
   // rules. Search alternate layouts with the complete normalized mutation set.
   const sets: MutationId[][] = [completeMutations];
 
+  const hasCryoGatePair = completeMutations.length === 2 && completeMutations.includes('CRYO_SLICK') && completeMutations.includes('ONE_WAY_GATES');
   const wallTargets = plan.tier.id === 'anomaly'
     ? ([34, 32, 30, 28, 26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
-    : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
-  const hasCryoGatePair = completeMutations.length === 2 && completeMutations.includes('CRYO_SLICK') && completeMutations.includes('ONE_WAY_GATES');
+    : hasCryoGatePair
+      ? ([28, 26, 24, 22, 20, 18, 16, 14, 12, 10] as const)
+      : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
   const pocketCount = plan.tier.id === 'anomaly' || hasCryoGatePair ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
   const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
   let best: { puzzle: Puzzle; score: number } | null = null;
@@ -2166,6 +2168,26 @@ export function buildSafetyNetPuzzle(
         bestAnomaly.puzzle.par >= lo &&
         bestAnomaly.puzzle.par <= hi
       ) return bestAnomaly.puzzle;
+    }
+  }
+
+  // A candidate can be the strongest valid anomaly board even when it came
+  // through the random-search path rather than the dedicated anomaly bucket.
+  // Recheck the final best board against the same strict rules before giving
+  // up; this does not relax Par, difficulty, walls, or route verification.
+  if (plan.tier.id === 'anomaly' && best) {
+    const candidate = best.puzzle;
+    const [lo, hi] = parRange(plan.tier, candidate.mutations);
+    const wallsReady = ensureMinimumSafetyWalls(candidate, 5, seed + ':final-best-anomaly');
+    if (wallsReady && hasVerifiedSolution(candidate)) {
+      const world = compileWorld(candidate);
+      const strictDifficulty = difficultyOf(world, initialState(world), candidate.par);
+      if (
+        strictDifficulty >= plan.tier.difficulty &&
+        withinMax(strictDifficulty) &&
+        candidate.par >= lo &&
+        candidate.par <= hi
+      ) return candidate;
     }
   }
   if (best && plan.tier.id !== 'anomaly') {
