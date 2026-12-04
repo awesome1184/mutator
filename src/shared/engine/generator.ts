@@ -1897,7 +1897,20 @@ function ensureMinimumSafetyWalls(puzzle: Puzzle, minimumWalls: number, seed: st
     }
     for (const child of Object.values(record)) collectCoordinates(child);
   };
-  collectCoordinates(puzzle);
+  // Only source fixtures are protected. Derived diagnostics and cached route
+  // metadata must not reserve half the board and prevent the wall repair.
+  collectCoordinates(puzzle.start);
+  collectCoordinates(puzzle.exit);
+  collectCoordinates(puzzle.cells);
+  for (const key of [
+    'orbits', 'cracked', 'conveyors', 'portals', 'gates', 'doors', 'plates',
+    'ice', 'magnets', 'turntables', 'tether', 'blight', 'reflectors',
+    'oneWays', 'vents', 'phaseTiles', 'pursuerStart', 'crates', 'springs',
+    'paintPads', 'paintGates', 'keys', 'locks', 'mud', 'hatches', 'shuttles',
+    'chargers', 'lasers', 'droneStart', 'echoStart'
+  ]) {
+    collectCoordinates((puzzle as unknown as Record<string, unknown>)[key]);
+  }
 
   const rng = new SeededRng(seed + ':minimum-wall-repair');
   const candidates = rng.shuffle(
@@ -2044,8 +2057,8 @@ export function buildSafetyNetPuzzle(
     if (bestForSet && (!best || bestForSet.score > best.score)) best = bestForSet;
 
     if (plan.tier.id === 'anomaly' || !bestForSet || bestForSet.score < 1_700_000) {
-      const searchBudget: Budget = { left: 2_800_000 };
-      const searchAttempts = 120;
+      const searchBudget: Budget = { left: hasCryoGatePair ? 5_600_000 : 2_800_000 };
+      const searchAttempts = hasCryoGatePair ? 240 : 120;
       let randomBest: Scored | null = null;
       for (let attempt = 0; attempt < searchAttempts && searchBudget.left > 0; attempt++) {
         const board = buildBoard(
@@ -2071,17 +2084,22 @@ export function buildSafetyNetPuzzle(
         );
         if (!scored) continue;
         if (!randomBest || scored.score > randomBest.score) randomBest = scored;
-        if (scored.relevant && scored.hard && withinMax(scored.difficulty) && scored.inRange) return scored.puzzle;
+        if (scored.relevant && scored.hard && withinMax(scored.difficulty) && scored.inRange) {
+          const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
+          if (ensureMinimumSafetyWalls(scored.puzzle, minimumWalls, seed + ':qualified-random:' + attempt)) {
+            return scored.puzzle;
+          }
+        }
       }
       if (randomBest && (!randomBest.relevant || !randomBest.hard || !withinMax(randomBest.difficulty) || !randomBest.inRange)) {
-        const climbBudget: Budget = { left: 900_000 };
+        const climbBudget: Budget = { left: hasCryoGatePair ? 1_800_000 : 900_000 };
         const climbed = climb(
           randomBest,
           plan.tier,
           activeMutations,
           climbBudget,
           new SeededRng(seed + ':safety-climb:' + activeMutations.join('+')),
-          80
+          hasCryoGatePair ? 120 : 80
         );
         if (climbed.score > randomBest.score) randomBest = climbed;
         if (randomBest.relevant && randomBest.hard && withinMax(randomBest.difficulty) && randomBest.inRange) return randomBest.puzzle;
@@ -2142,7 +2160,10 @@ export function buildSafetyNetPuzzle(
       bestAnomaly.puzzle.par <= hi
     ) return bestAnomaly.puzzle;
   }
-  if (best && plan.tier.id !== 'anomaly') return best.puzzle;
+  if (best && plan.tier.id !== 'anomaly') {
+    const minimumWalls = 3;
+    if (ensureMinimumSafetyWalls(best.puzzle, minimumWalls, seed + ':final-best')) return best.puzzle;
+  }
   const explain = (candidate: Puzzle | null): null | {
     par: number;
     inRange: boolean;
@@ -2272,9 +2293,12 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   }
 
   const seed = opts.seed ?? `${dateKey}:v${BOARD_SEED_VERSION}:${mutations.join('+')}`;
-  const maxAttempts = opts.maxAttempts ?? 120;
+  const cryoGatePair = mutations.length === 2 && mutations.includes('CRYO_SLICK') && mutations.includes('ONE_WAY_GATES');
+  const maxAttempts = opts.maxAttempts ?? (cryoGatePair ? 240 : 120);
   // A fixed state budget (not a clock) keeps generation deterministic.
-  const budget: Budget = { left: opts.stateBudget ?? 2_800_000 };
+  // This scheduled pair has a narrow difficulty window, so it gets a larger
+  // deterministic search rather than having its difficulty floor weakened.
+  const budget: Budget = { left: opts.stateBudget ?? (cryoGatePair ? 5_600_000 : 2_800_000) };
   const startBudget = budget.left;
   let best: Scored | null = null;
   let bestChecked: Scored | null = null;
@@ -2322,7 +2346,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     for (let k = 0; k < starts.length && budget.left > 0; k++) {
       const share: Budget = { left: Math.floor(budget.left / (starts.length - k)) };
       const before = share.left;
-      const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, 60, opts.onProgress);
+      const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, cryoGatePair ? 100 : 60, opts.onProgress);
       budget.left -= before - share.left;
       if (top.score > best.score) best = top;
       const withinMax = plan.tier.maxDifficulty === undefined || top.difficulty <= plan.tier.maxDifficulty;
