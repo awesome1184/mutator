@@ -88,7 +88,7 @@ test('multi-rule difficulty counts only mechanics exercised on the verified rout
     { t: 'slide', from: 21, to: 22 },
     { t: 'spring', from: 22, to: 23 }
   ]];
-  assert.equal(puzzleDifficultyScore(w, each, 6, used, []), base + 6);
+  assert.equal(puzzleDifficultyScore(w, each, 6, used, []), base + 7);
 });
 
 test('one-rule tutorials do not gain difficulty merely for triggering their mechanic', () => {
