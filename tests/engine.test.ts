@@ -8,7 +8,7 @@ import { initialState, replay, stateKey, step } from '../src/shared/engine/sim.t
 import { solve } from '../src/shared/engine/solver.ts';
 import { compileWorld, emitterDir, exitFor } from '../src/shared/engine/world.ts';
 import { nextBlight, previewActions } from '../src/shared/engine/forecast.ts';
-import { difficultyOf } from '../src/shared/engine/difficulty.ts';
+import { difficultyOf, naiveBest, puzzleDifficultyScore } from '../src/shared/engine/difficulty.ts';
 import { dayPlan, mutationsFor } from '../src/shared/engine/schedule.ts';
 import { ALL_MUTATIONS, MUTATIONS } from '../src/shared/engine/mutations.ts';
 import { SeededRng } from '../src/shared/engine/rng.ts';
@@ -130,7 +130,7 @@ test('2026-12-19 keeps the voted-in Magnetism mutation and verifies both rules',
   const report = generateWithReport(date, { pick: 'MAGNETISM' });
   assert.equal(report.puzzle.communityPick, 'MAGNETISM');
   assert.deepEqual(report.puzzle.mutations, ['FLOOD', 'MAGNETISM']);
-  assert.equal(report.puzzle.generatorVersion, 13);
+  assert.equal(report.puzzle.generatorVersion, 14);
   assert.equal(report.relevant, true, JSON.stringify(report.diagnostics ?? null));
   assert.deepEqual(
     report.mutationImpacts.map(({ mutation }) => mutation).sort(),
@@ -204,7 +204,13 @@ test('the safety net solves every mutation alone and every scheduled ballot comb
     }
     if (plan.tier.id === 'anomaly') {
       const world = compileWorld(puzzle);
-      const difficulty = difficultyOf(world, initialState(world), puzzle.par);
+      const difficulty = puzzleDifficultyScore(
+        world,
+        naiveBest(world, initialState(world), puzzle.par + 14).each,
+        puzzle.par,
+        result.events,
+        result.states
+      );
       assert.ok(
         puzzle.par >= plan.tier.par[0] && puzzle.par <= plan.tier.par[1],
         date + ': anomaly safety-net Par is outside the tier range (' + puzzle.par + ')'
@@ -212,11 +218,19 @@ test('the safety net solves every mutation alone and every scheduled ballot comb
       assert.ok(
         difficulty >= plan.tier.difficulty,
         date + ': anomaly safety net is too easy (' + difficulty +
-          ' difficulty, par ' + puzzle.par +
+          ' verified-route difficulty, par ' + puzzle.par +
           ', mutations ' + puzzle.mutations.join('+') +
           ', walls ' + wallCount +
           ', grid ' + puzzle.grid.join('/') + ')'
       );
+      for (const mutation of puzzle.mutations) {
+        const impact = checkMutationImpact(puzzle, mutation, puzzle.par, 100_000, actions);
+        assert.equal(
+          impact.status,
+          'matters',
+          date + ': anomaly mutation ' + mutation + ' has no proven impact (' + JSON.stringify(impact) + ')'
+        );
+      }
     }
     return puzzle;
   };
