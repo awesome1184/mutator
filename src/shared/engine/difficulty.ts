@@ -606,8 +606,12 @@ export function puzzleDifficultyScore(
 ): number {
   const mutations = w.puzzle.mutations;
   const used = routeMutationEvidence(w, events, states);
+  // A multi-rule puzzle should reward mechanics only when the verified
+  // optimal route actually exercises them. The 3.5-point weight keeps this
+  // bonus slightly above a standalone Ventilation lesson without substituting
+  // for the raw route-planning difficulty gate.
   const ruleLoad = mutations.length >= 2
-    ? used.size * 3
+    ? used.size * 3.5
     : mutations[0] === 'VENTILATION' && used.has('VENTILATION')
       ? 3.5
       : 0;

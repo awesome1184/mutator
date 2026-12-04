@@ -214,9 +214,7 @@ npm run audit:pairs -- 2026-12-02      # every two-mutation combination
 npm run audit:difficulty -- 2026-12-05 # how hard each pairing comes out
 ```
 
-At the time of writing, every single mutation and every two-mutation pair
-generates without falling back to the emergency board. In a 42-day run every
-puzzle landed in its par range. Generation takes 2 to 10 s per day.
+The audit scripts are release diagnostics, not a substitute for the CI gate. A release candidate must pass the full engine/service suite, including the scheduled-pair safety-net checks, and build the standalone web game on the same branch that will be deployed. Pages deployment is manual and defaults to `main`; the older `devvit-game-of-the-day` branch remains an explicit alternative until it is retired.
 
 ## Hackathon checklist
 

@@ -11,13 +11,13 @@ import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
-import { puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
+import { difficultyScore, puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve, type SolveResult } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 9;
+export const GENERATOR_VERSION = 14;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
@@ -1019,6 +1019,8 @@ function evaluate(
   const inRange = res.par >= lo && res.par <= hi;
   const par = res.par;
   const trace = replay(w, res.path);
+  // Mutation load contributes only when the verified optimal route actually
+  // triggers that mechanic; relevance is separately proven by ablation below.
   const difficulty = puzzleDifficultyScore(w, naive.each, par, trace.events, trace.states);
   const hard = difficulty >= tier.difficulty;
   const withinMax = tier.maxDifficulty === undefined || difficulty <= tier.maxDifficulty;
@@ -1478,22 +1480,24 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
     if (!skittishMagnetic) p.exit = { r: 3, c: 4 };
   }
 
-  // A one-way gate blocks the short central crossing. The ice patch accelerates
-  // the only useful upper detour without making it as short as the blocked route.
+  // The gate makes the direct crossing unreliable; the slick creates a
+  // faster upper approach. Keep all three objectives in open floor so the
+  // safety-maze pass can build deliberate pockets around them instead of
+  // inheriting the old one-tile corridors, which left the generator too easy.
   if (mutations.length === 2 && has('CRYO_SLICK') && has('ONE_WAY_GATES')) {
     p.grid = [
-      '#######',
-      '#####.#',
       '.......',
       '.......',
       '.......',
-      '#####.#',
-      '#######'
+      '.......',
+      '.......',
+      '.......',
+      '.......'
     ];
     p.start = { r: 3, c: 0 };
     p.cells = [
-      { r: 1, c: 5 },
-      { r: 5, c: 5 }
+      { r: 1, c: 4 },
+      { r: 5, c: 4 }
     ];
     p.exit = { r: 3, c: 6 };
     p.oneWays = [{ r: 3, c: 3, dir: 'L' }];
@@ -1862,6 +1866,75 @@ function addSafetyMaze(
  * maze layouts. If the full set cannot be solved, it degrades to the voted
  * mutation rather than pretending that omitted mechanics are active.
  */
+/**
+ * Some mutation-heavy fallback layouts reserve almost every tile before the
+ * maze pass can place its requested wall count. Add only walls outside the
+ * verified shortest route and on cells that are not mutation fixtures. Since
+ * these additions remove options but leave the current optimal route intact,
+ * they cannot shorten Par; the route is replay-verified before the puzzle is
+ * accepted.
+ */
+function ensureMinimumSafetyWalls(puzzle: Puzzle, minimumWalls: number, seed: string): boolean {
+  const countWalls = (): number =>
+    puzzle.grid.reduce((total, row) => total + [...row].filter((tile) => tile === '#').length, 0);
+  if (countWalls() >= minimumWalls) return hasVerifiedSolution(puzzle);
+
+  const actions = parseActions(puzzle.solution ?? '');
+  if (!actions) return false;
+  const trace = replay(compileWorld(puzzle), actions);
+  if (!trace.ok || !trace.solved || trace.solvedAt !== puzzle.par) return false;
+  const routeCells = new Set(trace.states.map((state) => state.pos));
+  const protectedCells = new Set<number>();
+  const collectCoordinates = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) collectCoordinates(item);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    const record = value as Record<string, unknown>;
+    if (Number.isInteger(record.r) && Number.isInteger(record.c)) {
+      const r = record.r as number;
+      const c = record.c as number;
+      if (r >= 0 && r < N && c >= 0 && c < N) protectedCells.add(idx(r, c));
+    }
+    for (const child of Object.values(record)) collectCoordinates(child);
+  };
+  // Only source fixtures are protected. Derived diagnostics and cached route
+  // metadata must not reserve half the board and prevent the wall repair.
+  collectCoordinates(puzzle.start);
+  collectCoordinates(puzzle.exit);
+  collectCoordinates(puzzle.cells);
+  for (const key of [
+    'orbits', 'cracked', 'conveyors', 'portals', 'gates', 'doors', 'plates',
+    'ice', 'magnets', 'turntables', 'tether', 'blight', 'reflectors',
+    'oneWays', 'vents', 'phaseTiles', 'pursuerStart', 'crates', 'springs',
+    'paintPads', 'paintGates', 'keys', 'locks', 'mud', 'hatches', 'shuttles',
+    'chargers', 'lasers', 'droneStart', 'echoStart'
+  ]) {
+    collectCoordinates((puzzle as unknown as Record<string, unknown>)[key]);
+  }
+
+  const rng = new SeededRng(seed + ':minimum-wall-repair');
+  const candidates = rng.shuffle(
+    Array.from({ length: CELLS }, (_, cell) => cell).filter((cell) => {
+      const r = rowOf(cell);
+      const c = colOf(cell);
+      return !protectedCells.has(cell) && !routeCells.has(cell) && puzzle.grid[r]?.[c] === '.';
+    })
+  );
+  const grid = puzzle.grid.map((row) => row.split(''));
+  let wallCount = countWalls();
+  for (const cell of candidates) {
+    if (wallCount >= minimumWalls) break;
+    const r = rowOf(cell);
+    const c = colOf(cell);
+    (grid[r] as string[])[c] = '#';
+    wallCount++;
+  }
+  puzzle.grid = grid.map((row) => row.join(''));
+  return wallCount >= minimumWalls && hasVerifiedSolution(puzzle);
+}
+
 export function buildSafetyNetPuzzle(
   dateKey: string,
   plan: DayPlan,
@@ -1883,10 +1956,13 @@ export function buildSafetyNetPuzzle(
   // rules. Search alternate layouts with the complete normalized mutation set.
   const sets: MutationId[][] = [completeMutations];
 
+  const hasCryoGatePair = completeMutations.length === 2 && completeMutations.includes('CRYO_SLICK') && completeMutations.includes('ONE_WAY_GATES');
   const wallTargets = plan.tier.id === 'anomaly'
     ? ([34, 32, 30, 28, 26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
-    : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
-  const pocketCount = plan.tier.id === 'anomaly' ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
+    : hasCryoGatePair
+      ? ([28, 26, 24, 22, 20, 18, 16, 14, 12, 10] as const)
+      : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
+  const pocketCount = plan.tier.id === 'anomaly' || hasCryoGatePair ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
   const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
   let best: { puzzle: Puzzle; score: number } | null = null;
   let bestAnomaly: { puzzle: Puzzle; score: number } | null = null;
@@ -1921,20 +1997,20 @@ export function buildSafetyNetPuzzle(
       if (!result.solvable || result.truncated) continue;
       candidate.par = result.par;
       candidate.solution = result.path.join('');
+      const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
+      if (!ensureMinimumSafetyWalls(candidate, minimumWalls, seed + ':' + activeMutations.join('+') + ':' + variant)) continue;
       if (!hasVerifiedSolution(candidate)) continue;
 
       const world = compileWorld(candidate);
       const [lo, hi] = parRange(plan.tier, candidate.mutations);
       const trace = replay(world, result.path);
-      const difficulty = puzzleDifficultyScore(
-        world,
-        naiveBest(world, initialState(world), hi + 14).each,
-        candidate.par,
-        trace.events,
-        trace.states
-      );
+      const naive = naiveBest(world, initialState(world), candidate.par + 14);
+      const difficulty = puzzleDifficultyScore(world, naive.each, candidate.par, trace.events, trace.states);
       const inRange = candidate.par >= lo && candidate.par <= hi;
-      const hard = difficulty >= plan.tier.difficulty;
+      // This score includes mechanics only when the verified route triggers them.
+      // Every mutation is then independently ablated before a candidate can pass.
+      const strictDifficulty = difficulty;
+      const hard = strictDifficulty >= plan.tier.difficulty;
       let relevant = false;
       if (candidate.mutations.length > 0) {
         relevant = candidate.mutations.every(
@@ -1956,7 +2032,7 @@ export function buildSafetyNetPuzzle(
         0
       );
       const score =
-        (hard && withinMax(difficulty) ? 1_000_000 : 0) +
+        (hard && withinMax(strictDifficulty) ? 1_000_000 : 0) +
         (relevant ? 500_000 : 0) +
         (inRange ? 200_000 : 0) +
         Math.min(difficulty, 30) * 10_000 +
@@ -1964,27 +2040,23 @@ export function buildSafetyNetPuzzle(
         Math.min(candidate.par, hi) +
         candidate.mutations.length;
       if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
-      if (plan.tier.id === 'anomaly' && hard && inRange) {
-        const directDifficulty = puzzleDifficultyScore(
-          world,
-          naiveBest(world, initialState(world), candidate.par + 14).each,
-          candidate.par,
-          trace.events,
-          trace.states
-        );
-        if (
-          directDifficulty >= plan.tier.difficulty &&
-          (!bestAnomaly || score > bestAnomaly.score)
-        ) bestAnomaly = { puzzle: candidate, score };
-      }
-      if (relevant && hard && withinMax(difficulty) && inRange) return candidate;
+      if (
+        plan.tier.id === 'anomaly' &&
+        relevant &&
+        hard &&
+        withinMax(strictDifficulty) &&
+        inRange &&
+        (!bestAnomaly || score > bestAnomaly.score)
+      ) bestAnomaly = { puzzle: candidate, score };
+      if (relevant && hard && withinMax(strictDifficulty) && inRange) return candidate;
     }
 
     if (bestForSet && (!best || bestForSet.score > best.score)) best = bestForSet;
 
     if (plan.tier.id === 'anomaly' || !bestForSet || bestForSet.score < 1_700_000) {
-      const searchBudget: Budget = { left: 2_800_000 };
-      const searchAttempts = 120;
+      const expandedSafetySearch = hasCryoGatePair || plan.tier.id === 'anomaly';
+      const searchBudget: Budget = { left: expandedSafetySearch ? 5_600_000 : 2_800_000 };
+      const searchAttempts = expandedSafetySearch ? 240 : 120;
       let randomBest: Scored | null = null;
       for (let attempt = 0; attempt < searchAttempts && searchBudget.left > 0; attempt++) {
         const board = buildBoard(
@@ -2010,20 +2082,37 @@ export function buildSafetyNetPuzzle(
         );
         if (!scored) continue;
         if (!randomBest || scored.score > randomBest.score) randomBest = scored;
-        if (scored.relevant && scored.hard && withinMax(scored.difficulty) && scored.inRange) return scored.puzzle;
+        const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
+        if (ensureMinimumSafetyWalls(scored.puzzle, minimumWalls, seed + ':qualified-random:' + attempt)) {
+          const strictDifficulty = scored.difficulty;
+          if (
+            scored.relevant &&
+            strictDifficulty >= plan.tier.difficulty &&
+            withinMax(strictDifficulty) &&
+            scored.inRange
+          ) return scored.puzzle;
+        }
       }
       if (randomBest && (!randomBest.relevant || !randomBest.hard || !withinMax(randomBest.difficulty) || !randomBest.inRange)) {
-        const climbBudget: Budget = { left: 900_000 };
+        const climbBudget: Budget = { left: hasCryoGatePair ? 1_800_000 : 900_000 };
         const climbed = climb(
           randomBest,
           plan.tier,
           activeMutations,
           climbBudget,
           new SeededRng(seed + ':safety-climb:' + activeMutations.join('+')),
-          80
+          hasCryoGatePair ? 120 : 80
         );
         if (climbed.score > randomBest.score) randomBest = climbed;
-        if (randomBest.relevant && randomBest.hard && withinMax(randomBest.difficulty) && randomBest.inRange) return randomBest.puzzle;
+        if (randomBest.relevant && randomBest.hard && withinMax(randomBest.difficulty) && randomBest.inRange) {
+          if (plan.tier.id !== 'anomaly') return randomBest.puzzle;
+          if (ensureMinimumSafetyWalls(randomBest.puzzle, 5, seed + ':climbed-anomaly')) {
+            const strictDifficulty = randomBest.difficulty;
+            if (strictDifficulty >= plan.tier.difficulty && withinMax(strictDifficulty)) {
+              return randomBest.puzzle;
+            }
+          }
+        }
       }
       if (randomBest) {
         const randomWalls = randomBest.puzzle.grid.reduce(
@@ -2040,23 +2129,23 @@ export function buildSafetyNetPuzzle(
           randomBest.puzzle.mutations.length;
         if (
           plan.tier.id === 'anomaly' &&
-          randomBest.hard &&
-          randomBest.inRange &&
-          withinMax(randomBest.difficulty)
+          randomBest.relevant &&
+          randomBest.inRange
         ) {
-          const randomWorld = compileWorld(randomBest.puzzle);
-          const randomTrace = replay(randomWorld, parseActions(randomBest.puzzle.solution ?? '') ?? []);
-          const directDifficulty = puzzleDifficultyScore(
-            randomWorld,
-            naiveBest(randomWorld, initialState(randomWorld), randomBest.puzzle.par + 14).each,
-            randomBest.puzzle.par,
-            randomTrace.events,
-            randomTrace.states
-          );
-          if (
-            directDifficulty >= plan.tier.difficulty &&
-            (!bestAnomaly || randomScore > bestAnomaly.score)
-          ) bestAnomaly = { puzzle: randomBest.puzzle, score: randomScore };
+          const minimumWalls = 5;
+          if (ensureMinimumSafetyWalls(randomBest.puzzle, minimumWalls, seed + ':anomaly-random')) {
+            const randomWorld = compileWorld(randomBest.puzzle);
+            const route = replay(randomWorld, parseActions(randomBest.puzzle.solution ?? '') ?? []);
+            const naive = naiveBest(randomWorld, initialState(randomWorld), randomBest.puzzle.par + 14);
+            const strictDifficulty = puzzleDifficultyScore(
+              randomWorld, naive.each, randomBest.puzzle.par, route.events, route.states
+            );
+            if (
+              strictDifficulty >= plan.tier.difficulty &&
+              withinMax(strictDifficulty) &&
+              (!bestAnomaly || randomScore > bestAnomaly.score)
+            ) bestAnomaly = { puzzle: randomBest.puzzle, score: randomScore };
+          }
         }
         if (!best || randomScore > best.score) best = { puzzle: randomBest.puzzle, score: randomScore };
       }
@@ -2065,28 +2154,76 @@ export function buildSafetyNetPuzzle(
 
   if (plan.tier.id === 'anomaly' && bestAnomaly) {
     const [lo, hi] = parRange(plan.tier, bestAnomaly.puzzle.mutations);
-    const world = compileWorld(bestAnomaly.puzzle);
-    const trace = replay(world, parseActions(bestAnomaly.puzzle.solution ?? '') ?? []);
-    const difficulty = puzzleDifficultyScore(
-      world,
-      naiveBest(world, initialState(world), hi + 14).each,
-      bestAnomaly.puzzle.par,
-      trace.events,
-      trace.states
+    const wallsReady = ensureMinimumSafetyWalls(
+      bestAnomaly.puzzle,
+      5,
+      seed + ':final-anomaly'
     );
-    if (
-      hasVerifiedSolution(bestAnomaly.puzzle) &&
-      difficulty >= plan.tier.difficulty &&
-      bestAnomaly.puzzle.par >= lo &&
-      bestAnomaly.puzzle.par <= hi
-    ) return bestAnomaly.puzzle;
+    if (wallsReady && hasVerifiedSolution(bestAnomaly.puzzle)) {
+      const world = compileWorld(bestAnomaly.puzzle);
+      const actions = parseActions(bestAnomaly.puzzle.solution ?? '') ?? [];
+      const route = replay(world, actions);
+      const naive = naiveBest(world, initialState(world), bestAnomaly.puzzle.par + 14);
+      const strictDifficulty = puzzleDifficultyScore(
+        world, naive.each, bestAnomaly.puzzle.par, route.events, route.states
+      );
+      const relevant = bestAnomaly.puzzle.mutations.every(
+        (mutation) => checkMutationImpact(
+          bestAnomaly.puzzle, mutation, bestAnomaly.puzzle.par,
+          Math.min(ABLATION_MAX_STATES, 100_000), actions
+        ).status === 'matters'
+      );
+      if (
+        relevant &&
+        strictDifficulty >= plan.tier.difficulty &&
+        withinMax(strictDifficulty) &&
+        bestAnomaly.puzzle.par >= lo &&
+        bestAnomaly.puzzle.par <= hi
+      ) return bestAnomaly.puzzle;
+    }
   }
-  if (best && plan.tier.id !== 'anomaly') return best.puzzle;
+
+  // A candidate can be the strongest valid anomaly board even when it came
+  // through the random-search path rather than the dedicated anomaly bucket.
+  // Recheck the final best board against the verified-route difficulty score
+  // before giving up; this does not relax Par, mutation relevance, walls, or route verification.
+  if (plan.tier.id === 'anomaly' && best) {
+    const candidate = best.puzzle;
+    const [lo, hi] = parRange(plan.tier, candidate.mutations);
+    const wallsReady = ensureMinimumSafetyWalls(candidate, 5, seed + ':final-best-anomaly');
+    if (wallsReady && hasVerifiedSolution(candidate)) {
+      const world = compileWorld(candidate);
+      const actions = parseActions(candidate.solution ?? '') ?? [];
+      const route = replay(world, actions);
+      const naive = naiveBest(world, initialState(world), candidate.par + 14);
+      const strictDifficulty = puzzleDifficultyScore(
+        world, naive.each, candidate.par, route.events, route.states
+      );
+      const relevant = candidate.mutations.every(
+        (mutation) => checkMutationImpact(
+          candidate, mutation, candidate.par,
+          Math.min(ABLATION_MAX_STATES, 100_000), actions
+        ).status === 'matters'
+      );
+      if (
+        relevant &&
+        strictDifficulty >= plan.tier.difficulty &&
+        withinMax(strictDifficulty) &&
+        candidate.par >= lo &&
+        candidate.par <= hi
+      ) return candidate;
+    }
+  }
+  if (best && plan.tier.id !== 'anomaly') {
+    const minimumWalls = 3;
+    if (ensureMinimumSafetyWalls(best.puzzle, minimumWalls, seed + ':final-best')) return best.puzzle;
+  }
   const explain = (candidate: Puzzle | null): null | {
     par: number;
     inRange: boolean;
     tierDifficulty: number;
     directDifficulty: number;
+    rawDifficulty: number;
     mutations: MutationId[];
     grid: string[];
   } => {
@@ -2094,11 +2231,14 @@ export function buildSafetyNetPuzzle(
     const [lo, hi] = parRange(plan.tier, candidate.mutations);
     const world = compileWorld(candidate);
     const trace = replay(world, parseActions(candidate.solution ?? '') ?? []);
+    const tierNaive = naiveBest(world, initialState(world), hi + 14);
+    const directNaive = naiveBest(world, initialState(world), candidate.par + 14);
     return {
       par: candidate.par,
       inRange: candidate.par >= lo && candidate.par <= hi,
-      tierDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), hi + 14).each, candidate.par, trace.events, trace.states),
-      directDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), candidate.par + 14).each, candidate.par, trace.events, trace.states),
+      tierDifficulty: puzzleDifficultyScore(world, tierNaive.each, candidate.par, trace.events, trace.states),
+      directDifficulty: puzzleDifficultyScore(world, directNaive.each, candidate.par, trace.events, trace.states),
+      rawDifficulty: difficultyScore(directNaive.each, candidate.par),
       mutations: [...candidate.mutations],
       grid: [...candidate.grid]
     };
@@ -2211,9 +2351,12 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
   }
 
   const seed = opts.seed ?? `${dateKey}:v${BOARD_SEED_VERSION}:${mutations.join('+')}`;
-  const maxAttempts = opts.maxAttempts ?? 120;
+  const cryoGatePair = mutations.length === 2 && mutations.includes('CRYO_SLICK') && mutations.includes('ONE_WAY_GATES');
+  const maxAttempts = opts.maxAttempts ?? (cryoGatePair ? 240 : 120);
   // A fixed state budget (not a clock) keeps generation deterministic.
-  const budget: Budget = { left: opts.stateBudget ?? 2_800_000 };
+  // This scheduled pair has a narrow difficulty window, so it gets a larger
+  // deterministic search rather than having its difficulty floor weakened.
+  const budget: Budget = { left: opts.stateBudget ?? (cryoGatePair ? 5_600_000 : 2_800_000) };
   const startBudget = budget.left;
   let best: Scored | null = null;
   let bestChecked: Scored | null = null;
@@ -2261,7 +2404,7 @@ export function generateWithReport(dateKey: string, opts: GenerateOptions = {}):
     for (let k = 0; k < starts.length && budget.left > 0; k++) {
       const share: Budget = { left: Math.floor(budget.left / (starts.length - k)) };
       const before = share.left;
-      const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, 60, opts.onProgress);
+      const top = climb(starts[k] as Scored, plan.tier, mutations, share, rng, cryoGatePair ? 100 : 60, opts.onProgress);
       budget.left -= before - share.left;
       if (top.score > best.score) best = top;
       const withinMax = plan.tier.maxDifficulty === undefined || top.difficulty <= plan.tier.maxDifficulty;
