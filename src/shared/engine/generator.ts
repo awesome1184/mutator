@@ -2009,6 +2009,7 @@ export function buildSafetyNetPuzzle(
       const inRange = candidate.par >= lo && candidate.par <= hi;
       // This score includes mechanics only when the verified route triggers them.
       // Every mutation is then independently ablated before a candidate can pass.
+      const strictDifficulty = difficulty;
       const hard = strictDifficulty >= plan.tier.difficulty;
       let relevant = false;
       if (candidate.mutations.length > 0) {
@@ -2106,7 +2107,6 @@ export function buildSafetyNetPuzzle(
         if (randomBest.relevant && randomBest.hard && withinMax(randomBest.difficulty) && randomBest.inRange) {
           if (plan.tier.id !== 'anomaly') return randomBest.puzzle;
           if (ensureMinimumSafetyWalls(randomBest.puzzle, 5, seed + ':climbed-anomaly')) {
-            const world = compileWorld(randomBest.puzzle);
             const strictDifficulty = randomBest.difficulty;
             if (strictDifficulty >= plan.tier.difficulty && withinMax(strictDifficulty)) {
               return randomBest.puzzle;
