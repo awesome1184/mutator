@@ -11,7 +11,7 @@ import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
-import { difficultyOf, difficultyScore, puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
+import { difficultyScore, puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve, type SolveResult } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
@@ -2041,6 +2041,7 @@ export function buildSafetyNetPuzzle(
       if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
       if (
         plan.tier.id === 'anomaly' &&
+        relevant &&
         hard &&
         withinMax(strictDifficulty) &&
         inRange &&
@@ -2128,12 +2129,17 @@ export function buildSafetyNetPuzzle(
           randomBest.puzzle.mutations.length;
         if (
           plan.tier.id === 'anomaly' &&
+          randomBest.relevant &&
           randomBest.inRange
         ) {
           const minimumWalls = 5;
           if (ensureMinimumSafetyWalls(randomBest.puzzle, minimumWalls, seed + ':anomaly-random')) {
             const randomWorld = compileWorld(randomBest.puzzle);
-            const strictDifficulty = randomBest.difficulty;
+            const route = replay(randomWorld, parseActions(randomBest.puzzle.solution ?? '') ?? []);
+            const naive = naiveBest(randomWorld, initialState(randomWorld), randomBest.puzzle.par + 14);
+            const strictDifficulty = puzzleDifficultyScore(
+              randomWorld, naive.each, randomBest.puzzle.par, route.events, route.states
+            );
             if (
               strictDifficulty >= plan.tier.difficulty &&
               withinMax(strictDifficulty) &&
@@ -2155,12 +2161,20 @@ export function buildSafetyNetPuzzle(
     );
     if (wallsReady && hasVerifiedSolution(bestAnomaly.puzzle)) {
       const world = compileWorld(bestAnomaly.puzzle);
-      const route = replay(world, parseActions(bestAnomaly.puzzle.solution ?? '') ?? []);
+      const actions = parseActions(bestAnomaly.puzzle.solution ?? '') ?? [];
+      const route = replay(world, actions);
       const naive = naiveBest(world, initialState(world), bestAnomaly.puzzle.par + 14);
       const strictDifficulty = puzzleDifficultyScore(
         world, naive.each, bestAnomaly.puzzle.par, route.events, route.states
       );
+      const relevant = bestAnomaly.puzzle.mutations.every(
+        (mutation) => checkMutationImpact(
+          bestAnomaly.puzzle, mutation, bestAnomaly.puzzle.par,
+          Math.min(ABLATION_MAX_STATES, 100_000), actions
+        ).status === 'matters'
+      );
       if (
+        relevant &&
         strictDifficulty >= plan.tier.difficulty &&
         withinMax(strictDifficulty) &&
         bestAnomaly.puzzle.par >= lo &&
@@ -2179,12 +2193,20 @@ export function buildSafetyNetPuzzle(
     const wallsReady = ensureMinimumSafetyWalls(candidate, 5, seed + ':final-best-anomaly');
     if (wallsReady && hasVerifiedSolution(candidate)) {
       const world = compileWorld(candidate);
-      const route = replay(world, parseActions(candidate.solution ?? '') ?? []);
+      const actions = parseActions(candidate.solution ?? '') ?? [];
+      const route = replay(world, actions);
       const naive = naiveBest(world, initialState(world), candidate.par + 14);
       const strictDifficulty = puzzleDifficultyScore(
         world, naive.each, candidate.par, route.events, route.states
       );
+      const relevant = candidate.mutations.every(
+        (mutation) => checkMutationImpact(
+          candidate, mutation, candidate.par,
+          Math.min(ABLATION_MAX_STATES, 100_000), actions
+        ).status === 'matters'
+      );
       if (
+        relevant &&
         strictDifficulty >= plan.tier.difficulty &&
         withinMax(strictDifficulty) &&
         candidate.par >= lo &&
