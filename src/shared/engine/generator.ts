@@ -2199,6 +2199,7 @@ export function buildSafetyNetPuzzle(
     inRange: boolean;
     tierDifficulty: number;
     directDifficulty: number;
+    rawDifficulty: number;
     mutations: MutationId[];
     grid: string[];
   } => {
