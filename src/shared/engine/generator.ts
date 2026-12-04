@@ -17,7 +17,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 10;
+export const GENERATOR_VERSION = 11;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
