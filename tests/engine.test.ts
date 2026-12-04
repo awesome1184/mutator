@@ -130,7 +130,7 @@ test('2026-12-19 keeps the voted-in Magnetism mutation and verifies both rules',
   const report = generateWithReport(date, { pick: 'MAGNETISM' });
   assert.equal(report.puzzle.communityPick, 'MAGNETISM');
   assert.deepEqual(report.puzzle.mutations, ['FLOOD', 'MAGNETISM']);
-  assert.equal(report.puzzle.generatorVersion, 9);
+  assert.equal(report.puzzle.generatorVersion, 10);
   assert.equal(report.relevant, true, JSON.stringify(report.diagnostics ?? null));
   assert.deepEqual(
     report.mutationImpacts.map(({ mutation }) => mutation).sort(),
@@ -162,7 +162,7 @@ test('the safety net solves every mutation alone and every scheduled ballot comb
       0
     );
     const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
-    assert.ok(wallCount >= minimumWalls, date + ': safety net collapsed into an empty room (' + wallCount + ' walls)');
+    assert.ok(wallCount >= minimumWalls, date + ' (' + mutations.join('+') + '; pick ' + String(pick) + '): safety net collapsed into an empty room (' + wallCount + ' walls)');
 
     const fixtures: Record<string, boolean> = {
       DECAY: puzzle.cracked.length > 0,

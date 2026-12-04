@@ -17,7 +17,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 9;
+export const GENERATOR_VERSION = 10;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
@@ -1478,22 +1478,24 @@ function fallbackPuzzle(dateKey: string, plan: DayPlan, mutations: MutationId[],
     if (!skittishMagnetic) p.exit = { r: 3, c: 4 };
   }
 
-  // A one-way gate blocks the short central crossing. The ice patch accelerates
-  // the only useful upper detour without making it as short as the blocked route.
+  // The gate makes the direct crossing unreliable; the slick creates a
+  // faster upper approach. Keep all three objectives in open floor so the
+  // safety-maze pass can build deliberate pockets around them instead of
+  // inheriting the old one-tile corridors, which left the generator too easy.
   if (mutations.length === 2 && has('CRYO_SLICK') && has('ONE_WAY_GATES')) {
     p.grid = [
-      '#######',
-      '#####.#',
       '.......',
       '.......',
       '.......',
-      '#####.#',
-      '#######'
+      '.......',
+      '.......',
+      '.......',
+      '.......'
     ];
     p.start = { r: 3, c: 0 };
     p.cells = [
-      { r: 1, c: 5 },
-      { r: 5, c: 5 }
+      { r: 1, c: 4 },
+      { r: 5, c: 4 }
     ];
     p.exit = { r: 3, c: 6 };
     p.oneWays = [{ r: 3, c: 3, dir: 'L' }];
@@ -1862,6 +1864,62 @@ function addSafetyMaze(
  * maze layouts. If the full set cannot be solved, it degrades to the voted
  * mutation rather than pretending that omitted mechanics are active.
  */
+/**
+ * Some mutation-heavy fallback layouts reserve almost every tile before the
+ * maze pass can place its requested wall count. Add only walls outside the
+ * verified shortest route and on cells that are not mutation fixtures. Since
+ * these additions remove options but leave the current optimal route intact,
+ * they cannot shorten Par; the route is replay-verified before the puzzle is
+ * accepted.
+ */
+function ensureMinimumSafetyWalls(puzzle: Puzzle, minimumWalls: number, seed: string): boolean {
+  const countWalls = (): number =>
+    puzzle.grid.reduce((total, row) => total + [...row].filter((tile) => tile === '#').length, 0);
+  if (countWalls() >= minimumWalls) return hasVerifiedSolution(puzzle);
+
+  const actions = parseActions(puzzle.solution ?? '');
+  if (!actions) return false;
+  const trace = replay(compileWorld(puzzle), actions);
+  if (!trace.ok || !trace.solved || trace.solvedAt !== puzzle.par) return false;
+  const routeCells = new Set(trace.states.map((state) => state.pos));
+  const protectedCells = new Set<number>();
+  const collectCoordinates = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) collectCoordinates(item);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    const record = value as Record<string, unknown>;
+    if (Number.isInteger(record.r) && Number.isInteger(record.c)) {
+      const r = record.r as number;
+      const c = record.c as number;
+      if (r >= 0 && r < N && c >= 0 && c < N) protectedCells.add(idx(r, c));
+    }
+    for (const child of Object.values(record)) collectCoordinates(child);
+  };
+  collectCoordinates(puzzle);
+
+  const rng = new SeededRng(seed + ':minimum-wall-repair');
+  const candidates = rng.shuffle(
+    Array.from({ length: CELLS }, (_, cell) => cell).filter((cell) => {
+      const r = rowOf(cell);
+      const c = colOf(cell);
+      return !protectedCells.has(cell) && !routeCells.has(cell) && puzzle.grid[r]?.[c] === '.';
+    })
+  );
+  const grid = puzzle.grid.map((row) => row.split(''));
+  let wallCount = countWalls();
+  for (const cell of candidates) {
+    if (wallCount >= minimumWalls) break;
+    const r = rowOf(cell);
+    const c = colOf(cell);
+    (grid[r] as string[])[c] = '#';
+    wallCount++;
+  }
+  puzzle.grid = grid.map((row) => row.join(''));
+  return wallCount >= minimumWalls && hasVerifiedSolution(puzzle);
+}
+
 export function buildSafetyNetPuzzle(
   dateKey: string,
   plan: DayPlan,
@@ -1886,7 +1944,8 @@ export function buildSafetyNetPuzzle(
   const wallTargets = plan.tier.id === 'anomaly'
     ? ([34, 32, 30, 28, 26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
     : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
-  const pocketCount = plan.tier.id === 'anomaly' ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
+  const hasCryoGatePair = completeMutations.length === 2 && completeMutations.includes('CRYO_SLICK') && completeMutations.includes('ONE_WAY_GATES');
+  const pocketCount = plan.tier.id === 'anomaly' ? 3 : hasCryoGatePair ? 2 : plan.tier.difficulty >= 7 ? 2 : 1;
   const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
   let best: { puzzle: Puzzle; score: number } | null = null;
   let bestAnomaly: { puzzle: Puzzle; score: number } | null = null;
@@ -1921,6 +1980,8 @@ export function buildSafetyNetPuzzle(
       if (!result.solvable || result.truncated) continue;
       candidate.par = result.par;
       candidate.solution = result.path.join('');
+      const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
+      if (!ensureMinimumSafetyWalls(candidate, minimumWalls, seed + ':' + activeMutations.join('+') + ':' + variant)) continue;
       if (!hasVerifiedSolution(candidate)) continue;
 
       const world = compileWorld(candidate);
