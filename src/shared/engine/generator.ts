@@ -11,13 +11,13 @@ import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
-import { difficultyOf, puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
+import { difficultyOf, difficultyScore, puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve, type SolveResult } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 12;
+export const GENERATOR_VERSION = 13;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
@@ -1019,7 +1019,12 @@ function evaluate(
   const inRange = res.par >= lo && res.par <= hi;
   const par = res.par;
   const trace = replay(w, res.path);
-  const difficulty = puzzleDifficultyScore(w, naive.each, par, trace.events, trace.states);
+  // Anomaly qualification deliberately uses raw planning difficulty. Mutation
+  // bonuses remain useful for ordinary tiers, but must not let a mechanically
+  // busy yet obvious board masquerade as a genuinely difficult Anomaly.
+  const difficulty = tier.id === 'anomaly'
+    ? difficultyScore(naive.each, par)
+    : puzzleDifficultyScore(w, naive.each, par, trace.events, trace.states);
   const hard = difficulty >= tier.difficulty;
   const withinMax = tier.maxDifficulty === undefined || difficulty <= tier.maxDifficulty;
   const slack = naive.each.reduce<number>((sum, n) => sum + (n === null ? 15 : Math.min(15, n - par)), 0);
@@ -2002,17 +2007,12 @@ export function buildSafetyNetPuzzle(
       const world = compileWorld(candidate);
       const [lo, hi] = parRange(plan.tier, candidate.mutations);
       const trace = replay(world, result.path);
-      const difficulty = puzzleDifficultyScore(
-        world,
-        naiveBest(world, initialState(world), hi + 14).each,
-        candidate.par,
-        trace.events,
-        trace.states
-      );
+      const naive = naiveBest(world, initialState(world), hi + 14);
+      const difficulty = plan.tier.id === 'anomaly'
+        ? difficultyScore(naive.each, candidate.par)
+        : puzzleDifficultyScore(world, naive.each, candidate.par, trace.events, trace.states);
       const inRange = candidate.par >= lo && candidate.par <= hi;
-      const strictDifficulty = plan.tier.id === 'anomaly'
-        ? difficultyOf(world, initialState(world), candidate.par)
-        : difficulty;
+      const strictDifficulty = difficulty;
       const hard = strictDifficulty >= plan.tier.difficulty;
       let relevant = false;
       if (candidate.mutations.length > 0) {
@@ -2050,7 +2050,7 @@ export function buildSafetyNetPuzzle(
         inRange &&
         (!bestAnomaly || score > bestAnomaly.score)
       ) bestAnomaly = { puzzle: candidate, score };
-      if (relevant && hard && withinMax(difficulty) && inRange) return candidate;
+      if (relevant && hard && withinMax(strictDifficulty) && inRange) return candidate;
     }
 
     if (bestForSet && (!best || bestForSet.score > best.score)) best = bestForSet;
@@ -2206,11 +2206,14 @@ export function buildSafetyNetPuzzle(
     const [lo, hi] = parRange(plan.tier, candidate.mutations);
     const world = compileWorld(candidate);
     const trace = replay(world, parseActions(candidate.solution ?? '') ?? []);
+    const tierNaive = naiveBest(world, initialState(world), hi + 14);
+    const directNaive = naiveBest(world, initialState(world), candidate.par + 14);
     return {
       par: candidate.par,
       inRange: candidate.par >= lo && candidate.par <= hi,
-      tierDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), hi + 14).each, candidate.par, trace.events, trace.states),
-      directDifficulty: puzzleDifficultyScore(world, naiveBest(world, initialState(world), candidate.par + 14).each, candidate.par, trace.events, trace.states),
+      tierDifficulty: puzzleDifficultyScore(world, tierNaive.each, candidate.par, trace.events, trace.states),
+      directDifficulty: puzzleDifficultyScore(world, directNaive.each, candidate.par, trace.events, trace.states),
+      rawDifficulty: difficultyScore(directNaive.each, candidate.par),
       mutations: [...candidate.mutations],
       grid: [...candidate.grid]
     };
