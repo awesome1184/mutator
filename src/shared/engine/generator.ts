@@ -2106,7 +2106,16 @@ export function buildSafetyNetPuzzle(
           hasCryoGatePair ? 120 : 80
         );
         if (climbed.score > randomBest.score) randomBest = climbed;
-        if (randomBest.relevant && randomBest.hard && withinMax(randomBest.difficulty) && randomBest.inRange) return randomBest.puzzle;
+        if (randomBest.relevant && randomBest.hard && withinMax(randomBest.difficulty) && randomBest.inRange) {
+          if (plan.tier.id !== 'anomaly') return randomBest.puzzle;
+          if (ensureMinimumSafetyWalls(randomBest.puzzle, 5, seed + ':climbed-anomaly')) {
+            const world = compileWorld(randomBest.puzzle);
+            const strictDifficulty = difficultyOf(world, initialState(world), randomBest.puzzle.par);
+            if (strictDifficulty >= plan.tier.difficulty && withinMax(strictDifficulty)) {
+              return randomBest.puzzle;
+            }
+          }
+        }
       }
       if (randomBest) {
         const randomWalls = randomBest.puzzle.grid.reduce(
@@ -2126,7 +2135,7 @@ export function buildSafetyNetPuzzle(
           randomBest.inRange
         ) {
           const minimumWalls = 5;
-          if (ensureMinimumSafetyWalls(randomBest.puzzle, minimumWalls, seed + ':anomaly-random:' + attempt)) {
+          if (ensureMinimumSafetyWalls(randomBest.puzzle, minimumWalls, seed + ':anomaly-random')) {
             const randomWorld = compileWorld(randomBest.puzzle);
             const strictDifficulty = difficultyOf(randomWorld, initialState(randomWorld), randomBest.puzzle.par);
             if (
