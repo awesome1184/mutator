@@ -11,7 +11,7 @@ import { ALL_MUTATIONS, MUTATIONS } from './mutations.ts';
 import { SeededRng } from './rng.ts';
 import { dayPlan, mutationsFor, type DayPlan, type Tier } from './schedule.ts';
 import { initialState, replay } from './sim.ts';
-import { puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
+import { difficultyOf, puzzleDifficultyScore, naiveBest, naivePath } from './difficulty.ts';
 import { solve, type SolveResult } from './solver.ts';
 import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
@@ -1958,7 +1958,7 @@ export function buildSafetyNetPuzzle(
     ? ([34, 32, 30, 28, 26, 24, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7] as const)
     : ([16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5] as const);
   const hasCryoGatePair = completeMutations.length === 2 && completeMutations.includes('CRYO_SLICK') && completeMutations.includes('ONE_WAY_GATES');
-  const pocketCount = plan.tier.id === 'anomaly' ? 3 : hasCryoGatePair ? 2 : plan.tier.difficulty >= 7 ? 2 : 1;
+  const pocketCount = plan.tier.id === 'anomaly' || hasCryoGatePair ? 3 : plan.tier.difficulty >= 7 ? 2 : 1;
   const withinMax = (difficulty: number): boolean => plan.tier.maxDifficulty === undefined || difficulty <= plan.tier.maxDifficulty;
   let best: { puzzle: Puzzle; score: number } | null = null;
   let bestAnomaly: { puzzle: Puzzle; score: number } | null = null;
@@ -2008,7 +2008,10 @@ export function buildSafetyNetPuzzle(
         trace.states
       );
       const inRange = candidate.par >= lo && candidate.par <= hi;
-      const hard = difficulty >= plan.tier.difficulty;
+      const strictDifficulty = plan.tier.id === 'anomaly'
+        ? difficultyOf(world, initialState(world), candidate.par)
+        : difficulty;
+      const hard = strictDifficulty >= plan.tier.difficulty;
       let relevant = false;
       if (candidate.mutations.length > 0) {
         relevant = candidate.mutations.every(
@@ -2030,7 +2033,7 @@ export function buildSafetyNetPuzzle(
         0
       );
       const score =
-        (hard && withinMax(difficulty) ? 1_000_000 : 0) +
+        (hard && withinMax(strictDifficulty) ? 1_000_000 : 0) +
         (relevant ? 500_000 : 0) +
         (inRange ? 200_000 : 0) +
         Math.min(difficulty, 30) * 10_000 +
@@ -2038,27 +2041,22 @@ export function buildSafetyNetPuzzle(
         Math.min(candidate.par, hi) +
         candidate.mutations.length;
       if (!bestForSet || score > bestForSet.score) bestForSet = { puzzle: candidate, score };
-      if (plan.tier.id === 'anomaly' && hard && inRange) {
-        const directDifficulty = puzzleDifficultyScore(
-          world,
-          naiveBest(world, initialState(world), candidate.par + 14).each,
-          candidate.par,
-          trace.events,
-          trace.states
-        );
-        if (
-          directDifficulty >= plan.tier.difficulty &&
-          (!bestAnomaly || score > bestAnomaly.score)
-        ) bestAnomaly = { puzzle: candidate, score };
-      }
+      if (
+        plan.tier.id === 'anomaly' &&
+        hard &&
+        withinMax(strictDifficulty) &&
+        inRange &&
+        (!bestAnomaly || score > bestAnomaly.score)
+      ) bestAnomaly = { puzzle: candidate, score };
       if (relevant && hard && withinMax(difficulty) && inRange) return candidate;
     }
 
     if (bestForSet && (!best || bestForSet.score > best.score)) best = bestForSet;
 
     if (plan.tier.id === 'anomaly' || !bestForSet || bestForSet.score < 1_700_000) {
-      const searchBudget: Budget = { left: hasCryoGatePair ? 5_600_000 : 2_800_000 };
-      const searchAttempts = hasCryoGatePair ? 240 : 120;
+      const expandedSafetySearch = hasCryoGatePair || plan.tier.id === 'anomaly';
+      const searchBudget: Budget = { left: expandedSafetySearch ? 5_600_000 : 2_800_000 };
+      const searchAttempts = expandedSafetySearch ? 240 : 120;
       let randomBest: Scored | null = null;
       for (let attempt = 0; attempt < searchAttempts && searchBudget.left > 0; attempt++) {
         const board = buildBoard(
@@ -2084,11 +2082,17 @@ export function buildSafetyNetPuzzle(
         );
         if (!scored) continue;
         if (!randomBest || scored.score > randomBest.score) randomBest = scored;
-        if (scored.relevant && scored.hard && withinMax(scored.difficulty) && scored.inRange) {
-          const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
-          if (ensureMinimumSafetyWalls(scored.puzzle, minimumWalls, seed + ':qualified-random:' + attempt)) {
-            return scored.puzzle;
-          }
+        const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
+        if (ensureMinimumSafetyWalls(scored.puzzle, minimumWalls, seed + ':qualified-random:' + attempt)) {
+          const strictDifficulty = plan.tier.id === 'anomaly'
+            ? difficultyOf(compileWorld(scored.puzzle), initialState(compileWorld(scored.puzzle)), scored.puzzle.par)
+            : scored.difficulty;
+          if (
+            scored.relevant &&
+            strictDifficulty >= plan.tier.difficulty &&
+            withinMax(strictDifficulty) &&
+            scored.inRange
+          ) return scored.puzzle;
         }
       }
       if (randomBest && (!randomBest.relevant || !randomBest.hard || !withinMax(randomBest.difficulty) || !randomBest.inRange)) {
@@ -2119,23 +2123,18 @@ export function buildSafetyNetPuzzle(
           randomBest.puzzle.mutations.length;
         if (
           plan.tier.id === 'anomaly' &&
-          randomBest.hard &&
-          randomBest.inRange &&
-          withinMax(randomBest.difficulty)
+          randomBest.inRange
         ) {
-          const randomWorld = compileWorld(randomBest.puzzle);
-          const randomTrace = replay(randomWorld, parseActions(randomBest.puzzle.solution ?? '') ?? []);
-          const directDifficulty = puzzleDifficultyScore(
-            randomWorld,
-            naiveBest(randomWorld, initialState(randomWorld), randomBest.puzzle.par + 14).each,
-            randomBest.puzzle.par,
-            randomTrace.events,
-            randomTrace.states
-          );
-          if (
-            directDifficulty >= plan.tier.difficulty &&
-            (!bestAnomaly || randomScore > bestAnomaly.score)
-          ) bestAnomaly = { puzzle: randomBest.puzzle, score: randomScore };
+          const minimumWalls = 5;
+          if (ensureMinimumSafetyWalls(randomBest.puzzle, minimumWalls, seed + ':anomaly-random:' + attempt)) {
+            const randomWorld = compileWorld(randomBest.puzzle);
+            const strictDifficulty = difficultyOf(randomWorld, initialState(randomWorld), randomBest.puzzle.par);
+            if (
+              strictDifficulty >= plan.tier.difficulty &&
+              withinMax(strictDifficulty) &&
+              (!bestAnomaly || randomScore > bestAnomaly.score)
+            ) bestAnomaly = { puzzle: randomBest.puzzle, score: randomScore };
+          }
         }
         if (!best || randomScore > best.score) best = { puzzle: randomBest.puzzle, score: randomScore };
       }
@@ -2144,27 +2143,21 @@ export function buildSafetyNetPuzzle(
 
   if (plan.tier.id === 'anomaly' && bestAnomaly) {
     const [lo, hi] = parRange(plan.tier, bestAnomaly.puzzle.mutations);
-    const world = compileWorld(bestAnomaly.puzzle);
-    const trace = replay(world, parseActions(bestAnomaly.puzzle.solution ?? '') ?? []);
-    const difficulty = puzzleDifficultyScore(
-      world,
-      naiveBest(world, initialState(world), hi + 14).each,
-      bestAnomaly.puzzle.par,
-      trace.events,
-      trace.states
-    );
     const wallsReady = ensureMinimumSafetyWalls(
       bestAnomaly.puzzle,
       5,
       seed + ':final-anomaly'
     );
-    if (
-      wallsReady &&
-      hasVerifiedSolution(bestAnomaly.puzzle) &&
-      difficulty >= plan.tier.difficulty &&
-      bestAnomaly.puzzle.par >= lo &&
-      bestAnomaly.puzzle.par <= hi
-    ) return bestAnomaly.puzzle;
+    if (wallsReady && hasVerifiedSolution(bestAnomaly.puzzle)) {
+      const world = compileWorld(bestAnomaly.puzzle);
+      const strictDifficulty = difficultyOf(world, initialState(world), bestAnomaly.puzzle.par);
+      if (
+        strictDifficulty >= plan.tier.difficulty &&
+        withinMax(strictDifficulty) &&
+        bestAnomaly.puzzle.par >= lo &&
+        bestAnomaly.puzzle.par <= hi
+      ) return bestAnomaly.puzzle;
+    }
   }
   if (best && plan.tier.id !== 'anomaly') {
     const minimumWalls = 3;
