@@ -17,7 +17,7 @@ import { RULES_VERSION } from './grid.ts';
 import type { Action, Coord, Dir, DirTile, MutationId, Puzzle, TierId } from './types.ts';
 import { compileWorld } from './world.ts';
 
-export const GENERATOR_VERSION = 13;
+export const GENERATOR_VERSION = 14;
 // Keep the seeded board layout stream stable across engine-rule upgrades.
 // The rules version invalidates stored puzzles; it need not reshuffle every date.
 const BOARD_SEED_VERSION = 8;
@@ -1019,12 +1019,9 @@ function evaluate(
   const inRange = res.par >= lo && res.par <= hi;
   const par = res.par;
   const trace = replay(w, res.path);
-  // Anomaly qualification deliberately uses raw planning difficulty. Mutation
-  // bonuses remain useful for ordinary tiers, but must not let a mechanically
-  // busy yet obvious board masquerade as a genuinely difficult Anomaly.
-  const difficulty = tier.id === 'anomaly'
-    ? difficultyScore(naive.each, par)
-    : puzzleDifficultyScore(w, naive.each, par, trace.events, trace.states);
+  // Mutation load contributes only when the verified optimal route actually
+  // triggers that mechanic; relevance is separately proven by ablation below.
+  const difficulty = puzzleDifficultyScore(w, naive.each, par, trace.events, trace.states);
   const hard = difficulty >= tier.difficulty;
   const withinMax = tier.maxDifficulty === undefined || difficulty <= tier.maxDifficulty;
   const slack = naive.each.reduce<number>((sum, n) => sum + (n === null ? 15 : Math.min(15, n - par)), 0);
@@ -2007,12 +2004,11 @@ export function buildSafetyNetPuzzle(
       const world = compileWorld(candidate);
       const [lo, hi] = parRange(plan.tier, candidate.mutations);
       const trace = replay(world, result.path);
-      const naive = naiveBest(world, initialState(world), hi + 14);
-      const difficulty = plan.tier.id === 'anomaly'
-        ? difficultyScore(naive.each, candidate.par)
-        : puzzleDifficultyScore(world, naive.each, candidate.par, trace.events, trace.states);
+      const naive = naiveBest(world, initialState(world), candidate.par + 14);
+      const difficulty = puzzleDifficultyScore(world, naive.each, candidate.par, trace.events, trace.states);
       const inRange = candidate.par >= lo && candidate.par <= hi;
-      const strictDifficulty = difficulty;
+      // This score includes mechanics only when the verified route triggers them.
+      // Every mutation is then independently ablated before a candidate can pass.
       const hard = strictDifficulty >= plan.tier.difficulty;
       let relevant = false;
       if (candidate.mutations.length > 0) {
@@ -2086,9 +2082,7 @@ export function buildSafetyNetPuzzle(
         if (!randomBest || scored.score > randomBest.score) randomBest = scored;
         const minimumWalls = plan.tier.id === 'anomaly' ? 5 : 3;
         if (ensureMinimumSafetyWalls(scored.puzzle, minimumWalls, seed + ':qualified-random:' + attempt)) {
-          const strictDifficulty = plan.tier.id === 'anomaly'
-            ? difficultyOf(compileWorld(scored.puzzle), initialState(compileWorld(scored.puzzle)), scored.puzzle.par)
-            : scored.difficulty;
+          const strictDifficulty = scored.difficulty;
           if (
             scored.relevant &&
             strictDifficulty >= plan.tier.difficulty &&
@@ -2112,7 +2106,7 @@ export function buildSafetyNetPuzzle(
           if (plan.tier.id !== 'anomaly') return randomBest.puzzle;
           if (ensureMinimumSafetyWalls(randomBest.puzzle, 5, seed + ':climbed-anomaly')) {
             const world = compileWorld(randomBest.puzzle);
-            const strictDifficulty = difficultyOf(world, initialState(world), randomBest.puzzle.par);
+            const strictDifficulty = randomBest.difficulty;
             if (strictDifficulty >= plan.tier.difficulty && withinMax(strictDifficulty)) {
               return randomBest.puzzle;
             }
@@ -2139,7 +2133,7 @@ export function buildSafetyNetPuzzle(
           const minimumWalls = 5;
           if (ensureMinimumSafetyWalls(randomBest.puzzle, minimumWalls, seed + ':anomaly-random')) {
             const randomWorld = compileWorld(randomBest.puzzle);
-            const strictDifficulty = difficultyOf(randomWorld, initialState(randomWorld), randomBest.puzzle.par);
+            const strictDifficulty = randomBest.difficulty;
             if (
               strictDifficulty >= plan.tier.difficulty &&
               withinMax(strictDifficulty) &&
@@ -2161,7 +2155,11 @@ export function buildSafetyNetPuzzle(
     );
     if (wallsReady && hasVerifiedSolution(bestAnomaly.puzzle)) {
       const world = compileWorld(bestAnomaly.puzzle);
-      const strictDifficulty = difficultyOf(world, initialState(world), bestAnomaly.puzzle.par);
+      const route = replay(world, parseActions(bestAnomaly.puzzle.solution ?? '') ?? []);
+      const naive = naiveBest(world, initialState(world), bestAnomaly.puzzle.par + 14);
+      const strictDifficulty = puzzleDifficultyScore(
+        world, naive.each, bestAnomaly.puzzle.par, route.events, route.states
+      );
       if (
         strictDifficulty >= plan.tier.difficulty &&
         withinMax(strictDifficulty) &&
@@ -2173,15 +2171,19 @@ export function buildSafetyNetPuzzle(
 
   // A candidate can be the strongest valid anomaly board even when it came
   // through the random-search path rather than the dedicated anomaly bucket.
-  // Recheck the final best board against the same strict rules before giving
-  // up; this does not relax Par, difficulty, walls, or route verification.
+  // Recheck the final best board against the verified-route difficulty score
+  // before giving up; this does not relax Par, mutation relevance, walls, or route verification.
   if (plan.tier.id === 'anomaly' && best) {
     const candidate = best.puzzle;
     const [lo, hi] = parRange(plan.tier, candidate.mutations);
     const wallsReady = ensureMinimumSafetyWalls(candidate, 5, seed + ':final-best-anomaly');
     if (wallsReady && hasVerifiedSolution(candidate)) {
       const world = compileWorld(candidate);
-      const strictDifficulty = difficultyOf(world, initialState(world), candidate.par);
+      const route = replay(world, parseActions(candidate.solution ?? '') ?? []);
+      const naive = naiveBest(world, initialState(world), candidate.par + 14);
+      const strictDifficulty = puzzleDifficultyScore(
+        world, naive.each, candidate.par, route.events, route.states
+      );
       if (
         strictDifficulty >= plan.tier.difficulty &&
         withinMax(strictDifficulty) &&
