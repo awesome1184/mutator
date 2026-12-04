@@ -2153,7 +2153,13 @@ export function buildSafetyNetPuzzle(
       trace.events,
       trace.states
     );
+    const wallsReady = ensureMinimumSafetyWalls(
+      bestAnomaly.puzzle,
+      5,
+      seed + ':final-anomaly'
+    );
     if (
+      wallsReady &&
       hasVerifiedSolution(bestAnomaly.puzzle) &&
       difficulty >= plan.tier.difficulty &&
       bestAnomaly.puzzle.par >= lo &&
