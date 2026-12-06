@@ -1,17 +1,21 @@
 name: Verify MUTATOR game
-
 on:
   push:
-    branches: [devvit-game-of-the-day]
+    branches: [main, devvit-game-of-the-day]
   pull_request:
-    branches: [devvit-game-of-the-day]
+    branches: [main, devvit-game-of-the-day]
 
 permissions:
   contents: read
 
+concurrency:
+  group: mutator-verify-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
