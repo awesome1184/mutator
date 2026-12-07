@@ -61,7 +61,7 @@ One mutation slot is chosen by the community vote from the previous day. The oth
 
 **Par** is the fewest moves needed to solve that exact board. It is calculated by a solver, not guessed from a difficulty label.
 
-Your first successful solve of the daily puzzle is the one that counts for the leaderboard. Rankings compare move count first, then fewer undos and restarts, then who finished first. The game checks your submitted route on the server before accepting the result.
+Your first successful solve of the daily puzzle is the one that counts for the leaderboard. Rankings compare move count first, then fewer rewinds, then who finished first. The game checks your submitted route on the server before accepting the result.
 
 You can view the daily scores and your streak, and choose whether to show your streak as Reddit user flair. After solving, you can vote for one of the mutations that may appear in tomorrow's puzzle.
 
