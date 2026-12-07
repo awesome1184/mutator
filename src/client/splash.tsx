@@ -30,8 +30,8 @@ function DemoPlate() {
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   // Keep every well and the Courier safely inside the clipped notepad,
   // including the folded top-right corner and the lower/right edges.
-  const grid = [50, 150, 250, 350, 420];
-  const route = 'M50 250 L150 250 L250 250 L250 150 L250 50 L350 50 L420 50 L420 150 L420 250 L420 350 L420 420';
+  const grid = [60, 150, 240, 330, 420];
+  const route = 'M60 240 L150 240 L240 240 L240 150 L240 60 L330 60 L420 60 L420 150 L420 240 L420 330 L420 420';
   return (
     <div className="demo-preview">
       <svg className="demo-plate" viewBox="0 0 500 500" role="img" aria-label="A small board where the Courier collects two energy cells and reaches the exit.">
@@ -45,21 +45,21 @@ function DemoPlate() {
           {Array.from({ length: 25 }, (_, i) => {
             const x = grid[i % 5];
             const y = grid[Math.floor(i / 5)];
-            return <circle key={i} cx={x} cy={y} r="35" className="demo-well" />;
+            return <circle key={i} cx={x} cy={y} r="32" className="demo-well" />;
           })}
-        <path d={route} className="demo-route" />
-        <text x="50" y="310" textAnchor="middle" className="demo-label">START</text>
+          <path d={route} className="demo-route" />
+          <text x="60" y="300" textAnchor="middle" className="demo-label">START</text>
 
         <g className="demo-cell">
-          <rect x="230" y="226" width="40" height="48" rx="7" />
-          <path d="M254 233L241 253h9l-4 14 17-22h-10z" />
+          <rect x="220" y="216" width="40" height="48" rx="7" />
+          <path d="M244 223L231 243h9l-4 14 17-22h-10z" />
           {!reducedMotion && (
             <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.18;0.22;0.96;1" dur="8.4s" repeatCount="indefinite" />
           )}
         </g>
         <g className="demo-cell">
-          <rect x="400" y="26" width="40" height="48" rx="7" />
-          <path d="M424 33L411 53h9l-4 14 17-22h-10z" />
+          <rect x="400" y="36" width="40" height="48" rx="7" />
+          <path d="M424 43L411 63h9l-4 14 17-22h-10z" />
           {!reducedMotion && (
             <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.58;0.62;0.96;1" dur="8.4s" repeatCount="indefinite" />
           )}
@@ -72,7 +72,7 @@ function DemoPlate() {
         </g>
         <text x="420" y="465" textAnchor="middle" className="demo-label">EXIT</text>
 
-        <g className="demo-courier" transform={reducedMotion ? 'translate(50 250)' : undefined}>
+        <g className="demo-courier" transform={reducedMotion ? 'translate(60 240)' : undefined}>
           <circle r="31" className="demo-courier-ring">
             {!reducedMotion && <animate attributeName="r" values="29;32;29" dur="1.5s" repeatCount="indefinite" />}
           </circle>
