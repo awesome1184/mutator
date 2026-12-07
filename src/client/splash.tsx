@@ -28,16 +28,25 @@ function requestedDate(): string | undefined {
  */
 function DemoPlate() {
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-  const route = 'M50 250 L150 250 L250 250 L250 150 L250 50 L350 50 L450 50 L450 150 L450 250 L450 350 L450 450';
+  // Keep every well and the Courier safely inside the clipped notepad,
+  // including the folded top-right corner and the lower/right edges.
+  const grid = [50, 150, 250, 350, 420];
+  const route = 'M50 250 L150 250 L250 250 L250 150 L250 50 L350 50 L420 50 L420 150 L420 250 L420 350 L420 420';
   return (
     <div className="demo-preview">
       <svg className="demo-plate" viewBox="0 0 500 500" role="img" aria-label="A small board where the Courier collects two energy cells and reaches the exit.">
+        <defs>
+          <clipPath id="demo-paper-clip">
+            <path d="M18 18H448L482 52V482H18Z" />
+          </clipPath>
+        </defs>
         <path d="M18 18H448L482 52V482H18Z" className="demo-frame" />
-        {Array.from({ length: 25 }, (_, i) => {
-          const x = 50 + (i % 5) * 100;
-          const y = 50 + Math.floor(i / 5) * 100;
-          return <circle key={i} cx={x} cy={y} r="35" className="demo-well" />;
-        })}
+        <g clipPath="url(#demo-paper-clip)">
+          {Array.from({ length: 25 }, (_, i) => {
+            const x = grid[i % 5];
+            const y = grid[Math.floor(i / 5)];
+            return <circle key={i} cx={x} cy={y} r="35" className="demo-well" />;
+          })}
         <path d={route} className="demo-route" />
         <text x="50" y="310" textAnchor="middle" className="demo-label">START</text>
 
@@ -49,32 +58,36 @@ function DemoPlate() {
           )}
         </g>
         <g className="demo-cell">
-          <rect x="430" y="26" width="40" height="48" rx="7" />
-          <path d="M454 33L441 53h9l-4 14 17-22h-10z" />
+          <rect x="400" y="26" width="40" height="48" rx="7" />
+          <path d="M424 33L411 53h9l-4 14 17-22h-10z" />
           {!reducedMotion && (
             <animate attributeName="opacity" values="1;1;0;0;1" keyTimes="0;0.58;0.62;0.96;1" dur="8.4s" repeatCount="indefinite" />
           )}
         </g>
 
         <g className="demo-exit">
-          <rect x="423" y="423" width="54" height="54" rx="7" />
-          <path d="M438 465V444a12 12 0 0124 0v21" />
-          <circle cx="456" cy="454" r="2.5" />
+          <rect x="393" y="393" width="54" height="54" rx="7" />
+          <path d="M408 435V414a12 12 0 0124 0v21" />
+          <circle cx="426" cy="424" r="2.5" />
         </g>
-        <text x="450" y="495" textAnchor="middle" className="demo-label">EXIT</text>
+        <text x="420" y="465" textAnchor="middle" className="demo-label">EXIT</text>
 
         <g className="demo-courier" transform={reducedMotion ? 'translate(50 250)' : undefined}>
-          <circle r="31" className="demo-courier-ring" />
+          <circle r="31" className="demo-courier-ring">
+            {!reducedMotion && <animate attributeName="r" values="29;32;29" dur="1.5s" repeatCount="indefinite" />}
+          </circle>
           <circle r="24" className="demo-courier-core" />
           <path d="M-7 0L0 -10L7 0" className="demo-courier-mark" />
           {!reducedMotion && (
             <animateMotion
               dur="8.4s"
               repeatCount="indefinite"
-              calcMode="linear"
+              calcMode="paced"
+              rotate="auto"
               path={route}
             />
           )}
+        </g>
         </g>
       </svg>
       <p className="demo-caption">THE BASIC LOOP · NO MUTATIONS</p>
