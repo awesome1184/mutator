@@ -1,226 +1,80 @@
 # MUTATOR
 
-A daily puzzle for Reddit. Each day you get a 7×7 well plate and the same goal:
-pick up both cells, then reach the exit. What changes is the rules. Every day
-splices two mutations into the physics (Sunday gets three), drawn from a roster
-of 40: gravity that swings around the clock, portals that re-pair every three
-moves, floor that cracks behind you, a drone that mirrors you, blight that
-creeps one tile every other move, cells that run away from you, crates and
-pucks to push, edges that wrap around, springs, keys and locks, paint
-barriers, mud, shuttles across a chasm, an exit that hops between hatches, a
-charge that runs out, laser beams, a tow hook, and more.
+**One board. Changing rules. Find the route.**
 
-The mutations are written to interact. A sliding puck scoops up keys for you,
-springs throw crates, prisms bend both pucks and laser beams, the drone and
-the echo collect keys and block beams, shuttles carry crates, mud stops
-anything that slides, beams go through portals. Every combination rule is
-listed in `src/shared/engine/interactions.ts`, shown in the rules sheet when
-both mutations are in play, and backed by a test in `tests/synergy.test.ts`.
+MUTATOR is a daily grid puzzle. Guide the Courier across a 7×7 board, collect both energy cells, and reach the exit. The catch is that the board's rules change every day: gravity may pull you sideways, portals may move you across the plate, ice may keep you sliding, or a pursuer may follow your steps.
 
-There's no luck involved. The only randomness is in building the day's board.
-After that, the same moves always produce the same result, and everything the
-world is about to do is shown before you move: the gravity direction for the
-next few moves, which gates close, where the blight grows next, where each of
-your moves would land you. Par is the true minimum, worked out by a solver that
-checks every reachable state.
-
-Built with Devvit Web for Reddit's Game of the Day hackathon.
+[Open MUTATOR on Devvit](https://developers.reddit.com/apps/mutator-daily) · [Source code](https://github.com/awesome1184/mutator)
 
 ## How to play
 
-- Swipe on the board, tap a neighbouring well, or use the pad. Arrow keys and
-  WASD also work. Space holds for a move, Z undoes, R restarts.
-- Hold skips your move, but the world still takes its turn.
-- Moves that would go nowhere are refused and cost nothing.
-- Your first solve of the day is the one that counts. Undo and restart are
-  free, but the board records how many you used and uses them to break ties.
-- After solving you can vote on which mutation gets spliced into tomorrow's
-  puzzle, post your result (with your route behind a spoiler) as a comment,
-  watch a par route, or keep playing for practice.
+Your goal is always the same:
 
-### The week
+1. Move the Courier around the board.
+2. Collect both yellow energy cells.
+3. Reach the exit. It stays locked until both cells are collected.
 
-| Day | Difficulty | Mutations | Par range |
-| --- | --- | --- | --- |
-| Monday | Warm-up | 1 (picked by vote) | 6–18 |
-| Tuesday | Standard | 2 | 8–13 |
-| Wednesday | Tricky | 2 | 9–15 |
-| Thursday | Tricky | 2 | 10–16 |
-| Friday | Hard | 2 | 11–18 |
-| Saturday | Expert | 2 | 12–22 |
-| Sunday | Anomaly | 3 | 10–22 |
+You can move by tapping a neighboring space, swiping across the board, or using the on-screen direction pad. On a keyboard, use **arrow keys** or **WASD**.
 
-One slot each day is chosen by the community the day before. The fixed slots
-cycle through the whole roster, so every mutation comes round regularly.
+Every valid move advances the whole board. That means mutations can move you, shift obstacles, change hazards, or alter the route after your turn.
 
-Mutations are split into two pools that players never see. The core pool
-changes how you move (gravity, ice, belts, portals, springs, paint and so on).
-The mild pool adds an obstacle or a timer to an otherwise normal board (gates,
-doors, flood, keys, mud and so on). A day never gets two mild mutations, and
-Monday's single mutation is always from the core pool, so no day is just two
-small tweaks on a plain board. The pools are defined by the `pool` field in
-`src/shared/engine/mutations.ts` and enforced in `schedule.ts`.
+## Read the board before moving
 
-## What's on Reddit
+The mutation labels explain the special rules for the day. The forecast and move previews show what is about to happen, including forced movement and where a move is expected to leave you. Check them before committing to a route: a move that looks safe now may not be safe after the world takes its turn.
 
-- **Puzzles built ahead.** An hourly job builds tomorrow's puzzle for each
-  possible vote outcome, one per run, so the daily post never waits on the
-  generator. If a draft is missing, the puzzle is built on demand as before.
-- **A daily post.** A scheduled job creates the day's post at 00:01 UTC, pins
-  it, unpins yesterday's, and comments a short recap of yesterday (solvers,
-  share on par, top three).
-- **An in-feed preview.** It shows the starting board, today's rules, par and
-  how many people have solved it. The game opens in expanded view.
-- **A board per puzzle.** Ranked by moves, then fewest undos and restarts, then
-  who finished first. It shows snoovatars, and there's a separate streak board.
-- **Streaks and a catalogue** of the mutations you've beaten.
-- **Optional streak flair.** A player can opt in to showing their streak as
-  user flair in the community.
-- **Comment sharing.** "Post my result as a comment" writes your score as you,
-  with the route hidden behind a spoiler.
-- **A vote.** It decides tomorrow's community mutation.
-- **An archive** of past days. Older puzzles are playable and ranked on their
-  own day's board, but they don't extend streaks.
+A few examples:
 
-## What changed from the earlier version
+- **Gravity** pulls you in a direction that can change.
+- **Portals** move you to a paired location.
+- **Ice** carries you until something stops you.
+- **Conveyors** push you along their arrows.
+- **Keys and locks** make you choose which blocked route to open.
+- **Pursuer** moves toward you after each turn.
 
-The previous version was a single 6,000-line React file that no longer
-compiled. It also hid information the player needed: the infection target was
-secret, and the UI didn't fit on a phone. This rebuild:
+Those are only examples. The full mutation rules are available in the game's rules sheet.
 
-- rewrites the engine in typed, pure TypeScript shared by client and server
-  (`src/shared/engine`), with a precise turn order and a Hold action;
-- makes the server replay every submitted route, so a score is only accepted
-  if the moves really solve the puzzle;
-- adds forecasts, landing previews and connector lines (portal pairs, plates
-  to doors, magnet and cell pulls acting on you, the gravity direction), so
-  nothing the world does is hidden;
-- adds thirteen new mutations: Wraparound, Skittish Cells, Crates, Springs,
-  Paint, Keys & Locks, Mud, Pucks, Shuttles, Hatches, Low Charge, Lasers and
-  Tow;
-- adds a generator that targets a par range per weekday and independently
-  removes every active mutation, then exhaustively re-solves to prove that the
-  minimum move count changes; a state-budget cutoff is inconclusive and rejects
-  the candidate rather than being treated as proof;
-- reworks Decay (now cracked tiles that hold for one crossing) so it reliably
-  matters and stays solvable;
-- adds Devvit integration: daily posts, Redis-backed results, leaderboards,
-  streaks, votes, flair, comments and an archive;
-- replaces the whole UI. Everything is drawn as something on a lab bench:
-  the day's mutations are strips of labelling tape, moves are counted on a
-  printed scale under the plate, the keypad looks like an instrument's, and
-  rules and results come on graph-paper sheets. It fits a phone screen
-  without scrolling.
+## Controls
 
-## Difficulty
-
-Par alone doesn't say whether a puzzle is hard: a long walk can still be
-obvious. So the generator plays each candidate board with five reference
-players and measures how far over par each one ends up:
-
-- three greedy players who look one, two or three moves ahead and take
-  whichever move leaves the shortest walk to the cells and the exit;
-- two planners who keep the 4 or the 12 most promising lines of play going at
-  once instead of committing to one.
-
-All of them use the belts and portals they can see, and will make one stop for
-a key, a paint splash or a door plate when it opens a shorter walk. The board's
-difficulty score adds up how far over par they end up: the best greedy player
-counts once (up to 6), the 4-wide planner twice and the 12-wide planner three
-times (up to 4 each). A score of 0 means a greedy walk finds par; above about
-10, planning several lines ahead doesn't find it either.
-
-| Day | Difficulty at least |
+| Action | Control |
 | --- | --- |
-| Monday | 3 (and no more than 12) |
-| Tuesday | 5 (and no more than 14) |
-| Wednesday | 7 |
-| Thursday | 8 |
-| Friday | 9 |
-| Saturday | 10 |
-| Sunday | 9 |
+| Move | Tap a neighboring space, swipe, direction pad, arrow keys, or WASD |
+| Wait one turn | Hold button or Space |
+| Undo | Z or Undo button |
+| Restart | R or Restart button |
 
-The generator first tries fresh boards, then climbs: it nudges the most
-promising boards one tile at a time (a wall, a feature, a cell or the exit),
-mostly on the route a greedy player takes, and keeps a nudge when it makes the
-board harder. Throughout, par must stay in range and every mutation must still
-change the best route. The players live in `src/shared/engine/difficulty.ts`.
+Waiting is still a turn: the rest of the board continues to move. A move that would take you nowhere is refused and does not cost a turn. Undo and Restart are free, but their use is recorded for the daily ranking.
 
-## Determinism
+## The daily schedule
 
-- `src/shared/engine` never reads the clock or `Math.random`. A unit test
-  enforces this.
-- A puzzle is a pure function of its date and the voted mutation, and it is
-  stored the first time it is generated, so later code changes can't alter a
-  past day. Bump `RULES_VERSION` in `src/shared/engine/grid.ts` whenever
-  movement rules change. The separate generator version invalidates stale
-  unserved drafts without changing puzzles already frozen for a past day.
-- The generator's effort is capped by a fixed state budget, not by time, so it
-  produces the same board on every machine.
-- Ties in the vote go to the first candidate in a fixed order.
+The puzzle changes every day, and the week builds in difficulty:
 
-## Project layout
+- **Monday:** Warm-up, with one mutation.
+- **Tuesday:** Standard, with two mutations.
+- **Wednesday and Thursday:** Tricky, with two mutations.
+- **Friday:** Hard, with two mutations.
+- **Saturday:** Expert, with two mutations.
+- **Sunday:** Anomaly, with three mutations.
 
-```
-devvit.json              Devvit config: entrypoints, menu, triggers, daily cron
-src/shared/engine/       rules, solver, generator, daily schedule (pure)
-src/shared/service.ts    game service (results, streaks, votes) over a tiny KV
-src/server/              Hono server for Devvit: /api routes, daily post job
-src/client/              React client: splash.html (in feed), game.html (expanded)
-tests/                   engine and service tests (node --test)
-tools/                   audit scripts for generated days and mutation pairs
-```
+One mutation slot is chosen by the community vote from the previous day. The other slot or slots follow the daily rotation. Mutations are designed to interact, so the challenge is often about understanding how two rules affect each other.
 
-## Running it
+## Par, scores, and streaks
 
-You need Node 24 (see `.nvmrc`).
+**Par** is the fewest moves needed to solve that exact board. It is calculated by a solver, not guessed from a difficulty label.
 
-```bash
-npm install
-npm run test:unit        # engine + service tests
-npm run type-check
-npm run dev:web          # standalone browser version on localhost
-npm run build:web        # standalone build to dist/web (used by GitHub Pages)
-```
+Your first successful solve of the daily puzzle is the one that counts for the leaderboard. Rankings compare move count first, then fewer undos and restarts, then who finished first. The game checks your submitted route on the server before accepting the result.
 
-For a single file you can open from disk with no server or internet, run
-`npm run build:offline`. It writes `dist/offline/mutator.html`.
+You can view the daily scores and your streak, and choose whether to show your streak as Reddit user flair. After solving, you can vote for one of the mutations that may appear in tomorrow's puzzle.
 
-The standalone version runs the same game service in the browser on
-localStorage, so you can play without Reddit. It includes the daily puzzle
-and Infinite Mode. Infinite Mode generates unranked puzzles locally and does
-not change daily scores, votes or streaks.
+## Share your route
 
-### On Reddit
+You can share a compact result in the Reddit thread. The route is hidden behind a spoiler so other players can compare scores without having the solution revealed immediately. You can also watch a par route after finishing.
 
-```bash
-npm run login            # devvit login, opens a browser
-npm run dev              # devvit playtest: creates r/<app>_dev and a test post
-npm run deploy           # type-check, tests, devvit upload
-```
+## Past puzzles and Infinite Mode
 
-The app name is `mutator-daily` in `devvit.json` and `package.json`. If Reddit
-says the name is taken, change it in both files before the first upload.
+The archive lets you replay earlier daily puzzles. Archived puzzles keep their own results, but playing them does not extend your current streak.
 
-In a subreddit where the app is installed, moderators get a menu item,
-**MUTATOR: post today's puzzle**. The install trigger and the daily job create
-the post automatically.
+**Infinite Mode** generates extra puzzles for practice. These runs are unranked and do not change daily scores, votes, or streaks.
 
-### Audits
+## A good first move
 
-```bash
-npm run audit:days -- 2026-12-01 28    # generate four weeks, check par and timing
-npm run audit:pairs -- 2026-12-02      # every two-mutation combination
-npm run audit:difficulty -- 2026-12-05 # how hard each pairing comes out
-```
-
-The audit scripts are release diagnostics, not a substitute for the CI gate. A release candidate must pass the full engine/service suite, including the scheduled-pair safety-net checks, and build the standalone web game on the same branch that will be deployed. Pages deployment is manual and defaults to `main`; the older `devvit-game-of-the-day` branch remains an explicit alternative until it is retired.
-
-## Hackathon checklist
-
-- App listing: `https://developers.reddit.com/apps/<app-name>` (exists after
-  the first `devvit upload`).
-- Demo post: a public test subreddit (under 200 members) with the app installed
-  and today's post created.
-- Don't run `devvit publish` during the hackathon. Keep the app uploaded and
-  playtestable through judging.
+Take a moment to read both mutation labels and look at the forecast. The fastest-looking route is not always the safest one once the board starts moving.
