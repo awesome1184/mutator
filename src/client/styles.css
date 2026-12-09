@@ -3805,3 +3805,260 @@ button.tape:hover .tape-strip {
     font-size: 11px;
   }
 }
+
+
+/* ---------------------------------------------------------------------------
+   Clean launch screen. Retain the nitrile-blue lab palette and illustrated
+   notepad preview while using the simpler launch layout from RNG Roll.
+   All selectors are scoped to .splash; the game screen is unchanged.
+--------------------------------------------------------------------------- */
+body.splash-page,
+body.splash-page #root {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.splash {
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  max-width: 860px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(9px, 2vh, 15px);
+  padding: max(12px, env(safe-area-inset-top)) clamp(12px, 3.2vw, 24px) max(12px, env(safe-area-inset-bottom));
+  overflow: hidden;
+  background: var(--bench);
+  color: var(--on-bench);
+}
+
+.splash .sp-head {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--bench-line);
+}
+
+.splash .sp-head .wordmark {
+  font-size: clamp(23px, 4vw, 29px);
+  letter-spacing: -.02em;
+}
+
+.splash .sp-head .issue {
+  justify-content: center;
+  margin-top: 0;
+  column-gap: 8px;
+  font-size: 11px;
+}
+
+.splash .sp-body {
+  width: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(12px, 2.5vw, 22px);
+  padding: clamp(10px, 2.4vh, 18px);
+  border: 1px solid var(--bench-line);
+  border-radius: 10px;
+  background: var(--bench-deep);
+}
+
+.splash .demo-preview {
+  width: 100%;
+  min-width: 0;
+  gap: 6px;
+}
+
+.splash .demo-plate {
+  width: min(100%, 320px);
+  filter: none;
+}
+
+.splash .demo-caption {
+  color: var(--on-bench-soft);
+  font-size: 8px;
+  letter-spacing: .09em;
+}
+
+.splash .sp-copy {
+  min-width: 0;
+  gap: 10px;
+}
+
+.splash .sp-copy .tapes {
+  gap: 9px;
+}
+
+.splash .sp-intro {
+  gap: 4px;
+}
+
+.splash .sp-kicker {
+  color: var(--on-bench-soft);
+  font-size: 9px;
+  letter-spacing: .1em;
+}
+
+.splash .sp-headline {
+  color: var(--on-bench);
+  font-size: clamp(19px, 2.7vw, 25px);
+  line-height: 1.12;
+}
+
+.splash .sp-stats {
+  color: var(--on-bench-soft);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.splash .sp-foot {
+  align-items: center;
+  gap: 10px;
+}
+
+.splash .sp-me {
+  min-width: 0;
+  color: var(--on-bench-soft);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.splash .pad.play {
+  min-width: 130px;
+  height: 46px;
+  padding: 0 18px;
+  border: 1px solid var(--courier);
+  border-radius: 8px;
+  color: #fff;
+  background: var(--courier);
+  box-shadow: none;
+  font-size: 16px;
+}
+
+.splash .pad.play:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+@media (max-width: 560px) {
+  .splash {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+
+  .splash .sp-head {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding-bottom: 5px;
+  }
+
+  .splash .sp-head .issue {
+    font-size: 10px;
+  }
+
+  .splash .sp-body {
+    grid-template-columns: 1fr;
+    align-content: center;
+    justify-items: center;
+    gap: 8px;
+    padding: 9px;
+  }
+
+  .splash .demo-preview {
+    width: min(30vh, 142px);
+    max-width: 100%;
+    gap: 3px;
+  }
+
+  .splash .demo-plate {
+    width: 100%;
+    max-height: 100%;
+  }
+
+  .splash .demo-caption {
+    font-size: 7px;
+  }
+
+  .splash .sp-copy {
+    width: 100%;
+    gap: 7px;
+  }
+
+  .splash .sp-copy .tapes {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 7px;
+  }
+
+  .splash .sp-intro {
+    text-align: center;
+  }
+
+  .splash .sp-kicker {
+    font-size: 8px;
+  }
+
+  .splash .sp-headline {
+    font-size: 19px;
+  }
+
+  .splash .sp-stats {
+    text-align: center;
+    font-size: 10px;
+  }
+
+  .splash .sp-foot {
+    gap: 7px;
+  }
+
+  .splash .pad.play {
+    min-width: 112px;
+    height: 42px;
+    padding-inline: 14px;
+    font-size: 15px;
+  }
+}
+
+@media (max-height: 460px) {
+  .splash {
+    gap: 5px;
+    padding-top: max(7px, env(safe-area-inset-top));
+    padding-bottom: max(7px, env(safe-area-inset-bottom));
+  }
+
+  .splash .sp-head {
+    padding-bottom: 4px;
+  }
+
+  .splash .sp-body {
+    padding: 7px;
+    gap: 8px;
+  }
+
+  .splash .demo-preview {
+    width: min(21vw, 116px);
+  }
+
+  .splash .sp-copy {
+    gap: 5px;
+  }
+
+  .splash .sp-copy .tapes {
+    gap: 5px;
+  }
+
+  .splash .sp-stats {
+    display: none;
+  }
+
+  .splash .pad.play {
+    height: 38px;
+  }
+}
