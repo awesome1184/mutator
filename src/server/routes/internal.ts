@@ -44,17 +44,21 @@ internal.post('/scheduler/prepare-tomorrow', async (c) => {
   try {
     const left = await prepareTomorrow(systemEnv());
     console.log(`MUTATOR: prepared a puzzle for tomorrow, ${left} to go`);
+    return c.json<TaskResponse>({ status: 'ok' }, 200);
   } catch (err) {
-    console.log(`MUTATOR: preparing tomorrow failed: ${String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`MUTATOR: preparing tomorrow failed: ${message}`);
+    return c.json({ status: 'error', message }, 500);
   }
-  return c.json<TaskResponse>({}, 200);
 });
 
 internal.post('/scheduler/daily-post', async (c) => {
   try {
     await createToday();
+    return c.json<TaskResponse>({ status: 'ok' }, 200);
   } catch (err) {
-    console.log(`MUTATOR: scheduled post failed: ${String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`MUTATOR: scheduled post failed: ${message}`);
+    return c.json({ status: 'error', message }, 500);
   }
-  return c.json<TaskResponse>({}, 200);
 });
